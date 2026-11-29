@@ -27,6 +27,7 @@ import { withShare, mountShare } from "./share.js";
 import { safeToSend } from "./safe-to-send.js";
 import { approvalsBatch, safeToSendBatch, urlSafetyBatch, parseAddressList, EVM_LIST, SOL_LIST, URL_LIST, EVM_LIST_RE, EVM_LIST_PATTERN, SOL_LIST_RE, SOL_LIST_PATTERN, URL_LIST_RE, URL_LIST_PATTERN, URL_LIST_MAX_LEN, BATCH_ROUTE_DEADLINE_MS, URL_BATCH_DEADLINE_MS } from "./batch.js";
 import { bscSmartMoney, bscSmartMoneyWallet, runSmartMoneyCron } from "./smart-money.js";
+import { parseWatchInput, assertSafeWebhookUrl, requireDurableStore, createWatch, statusWatch, runWatchCron, dynamicWatchPrice } from "./watch.js";
 import { CHAINS, CORE_CHAINS, LOOKUP_ONLY_CHAINS, explain, approvals, inspect, contractRisk, urlSafety, gasSnapshot, ensResolve, decodeCalldata, portfolio } from "./lib.js";
 export { explain, approvals, inspect, contractRisk, urlSafety, gasSnapshot, ensResolve, decodeCalldata, portfolio };
 
@@ -308,6 +309,32 @@ ROUTES.push(
       buys: [{ token: "0x2222222222222222222222222222222222222222", symbol: "PECK", time: "2026-11-13T12:00:00.000Z", size: "1000000", early: true, earlyBasis: "first_blocks", status: "ran", multiple: 3.4, stillTrading: true }],
       disclaimer: "Heuristic. Not financial advice." } });
 
+
+ROUTES.push({
+  key: "watch_create", path: "/v1/watch", param: "address", re: /^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/, pattern: "^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$",
+  price: "$0.05", priceFn: dynamicWatchPrice, deadline: 50000,
+  fn: (v, q) => createWatch({ address: v, chain: q.chain, type: q.type, webhookUrl: q.webhookUrl, days: q.days }),
+  name: "Agent Watch Webhook (prepaid)", pdesc: "Token, contract or wallet address (EVM 0x… or Solana pubkey)",
+  example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", tag: "watch",
+  tags: ["watch", "webhook", "alerts", "security", "token", "wallet", "x402"],
+  extras: [
+    { name: "chain", re: /^(base|ethereum|bsc|arbitrum|optimism|polygon|avalanche|solana)$/, pattern: "^(base|ethereum|bsc|arbitrum|optimism|polygon|avalanche|solana)$", desc: "Chain to watch", example: "base" },
+    { name: "type", re: /^(token|contract|wallet)$/, pattern: "^(token|contract|wallet)$", desc: "token, contract, or wallet", example: "token" },
+    { name: "webhookUrl", re: /^https:\/\/.{4,2000}$/, pattern: "^https://.{4,2000}$", maxLen: 2048, desc: "https webhook URL (SSRF-checked; no private IPs)", example: "https://example.com/webhook" },
+    { name: "days", re: /^([1-9]|[12][0-9]|30)$/, pattern: "^([1-9]|[12][0-9]|30)$", desc: "Prepaid days (1-30, default 5). Price is $0.01/day, minimum $0.05.", example: "5" },
+  ],
+  validateReq: async (req) => {
+    const q = req.query || {};
+    const trying = !!(q.address || q.webhookUrl || q.chain || q.type || req.get("payment-signature") || req.get("x-payment"));
+    if (!trying) return;
+    const p = parseWatchInput({ chain: q.chain, type: q.type, address: q.address, webhookUrl: q.webhookUrl, days: q.days });
+    await assertSafeWebhookUrl(p.webhookUrl);
+    requireDurableStore();
+  },
+  cardDesc: "Prepaid webhook watch for a token, contract or wallet. $0.01/day, minimum $0.05, 1-30 days. We re-run our existing checks every 30 minutes and POST your webhook only when something changes.",
+  desc: "Prepaid watch at $0.01/day (min $0.05, 1-30 days, default 5). A 30-minute cron re-runs our checks and POSTs your https webhook only on changes: owner swap, proxy upgrade, LP pull, mint, a wallet over 10% of supply, or a new unlimited approval (wallets). Same logic as Telegram /watch. Bad or private webhook URLs are a free 400. Free status: GET /v1/watch/{id}. Heuristics, not a guarantee.",
+  out: { id: "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", status: "active", chain: "base", type: "token", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", webhookUrl: "https://example.com/webhook", days: 5, price: "$0.05", checkEveryMinutes: 30, secret: "…", expiresAt: "2026-12-04T19:00:00.000Z", baseline: "• owner: 0x1234…abcd" } });
+
 // "Use when" lead line: agents pick tools by reading descriptions, so each one opens with the exact question it answers.
 const UW = (r) => { const N = r.chainLabel || (r.key.split("_")[0] in CHAINS ? CHAINS[r.key.split("_")[0]].name : ""); const k = r.key.replace(/^[a-z]+_(?=(tx_explain|token_approvals|address_inspect|contract_risk|honeypot_check|token_verdict|safe_to_send)(_batch)?$)/, "");
   return ({ tx_explain: `what did this ${N} transaction do?`, token_approvals: `which token approvals on this ${N} wallet should I revoke?`, token_approvals_batch: `which token approvals should I revoke across these ${N} wallets?`, address_inspect: `what is this ${N} address (wallet, contract, proxy, token)?`,
@@ -321,7 +348,8 @@ const UW = (r) => { const N = r.chainLabel || (r.key.split("_")[0] in CHAINS ? C
     solana_token_delegates: "which token delegates on this Solana wallet should I revoke?", approval_sweep_all_chains: "which approvals on this wallet should I revoke, on every EVM chain?",
     bsc_bundle_sniper_check: "was this BNB token bundled or sniped at launch?",
     bsc_smart_money: "which BNB wallets keep buying early into launches that then run?",
-    bsc_smart_money_wallet: "what did this BNB wallet buy recently, and was it early?" })[k] || (r.path.startsWith("/v1/launches") || /launch/.test(r.key) ? `what tokens just launched on ${N || "these chains"}, and are they risky?` : null); };
+    bsc_smart_money_wallet: "what did this BNB wallet buy recently, and was it early?",
+      watch_create: "should I get a webhook when this token, contract or wallet changes?" })[k] || (r.path.startsWith("/v1/launches") || /launch/.test(r.key) ? `what tokens just launched on ${N || "these chains"}, and are they risky?` : null); };
 for (const r of ROUTES) { const q = UW(r); if (!q) { console.error("no use-when for", r.key); continue; } r.desc = `Use when: ${q} ${r.desc}`; }
 // CDP facilitator /verify rejects any paymentPayload whose resource.description is over 500 chars (x402 issue #2832). Keep every desc <= 500.
 for (const r of ROUTES) if (r.desc.length > 500) console.error(`desc too long (${r.desc.length}) for ${r.path}: CDP will reject payments`);
@@ -376,7 +404,9 @@ for (const r of ROUTES) app.get(r.path, (req, res, next) => {
   if (v === undefined && (!hasPay(req) || r.optional)) return next();
   if (typeof v !== "string" || !r.re.test(v) || (r.valid && !r.valid(v))) return res.status(400).json({ error: `${r.pathParam ? "path" : "query"} param ${r.param} must match ${r.pattern}` });
   if (r.param === "url") { try { const u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : "https://" + v); if (!["http:", "https:"].includes(u.protocol)) throw 0; } catch { return res.status(400).json({ error: "url must be an http(s) URL or hostname" }); } }
-  next();
+  const finish = () => next();
+  if (!r.validateReq) return finish();
+  Promise.resolve(r.validateReq(req)).then(finish).catch(e => res.status(e.status || 400).json({ error: e.message }));
 });
 const prop = (pattern, desc, maxLen) => ({ type: "string", pattern, ...(maxLen ? { maxLength: maxLen } : {}), description: desc });
 const routeCfg = {};
@@ -386,7 +416,7 @@ for (const r of ROUTES) { const extras = routeExtras(r);
     : declareDiscoveryExtension({ method: "GET", input: { [r.param]: r.example, ...Object.fromEntries(extras.filter(e => e.example != null).map(e => [e.name, e.example])) },
       inputSchema: { properties: { [r.param]: prop(r.pattern, r.pdesc, r.maxLen), ...Object.fromEntries(extras.map(e => [e.name, prop(e.pattern, e.desc, e.maxLen)])) }, required: r.optional ? [] : [r.param] }, output: { example: r.out } });
   routeCfg["GET " + r.path] = {
-  accepts: routeAccepts(r.price), description: r.desc, mimeType: "application/json",
+  accepts: routeAccepts(r.priceFn || r.price), description: r.desc, mimeType: "application/json",
   resource: ORIGIN + r.path, serviceName: r.name, tags: r.tags || (r.param === "url" ? ["security", "phishing", "url", "web"] : [r.tag || r.path.split("/")[2], "onchain", "evm", "crypto"]),
   extensions: { ...builderExt, ...discovery } }; }
 // Mirror the PAYMENT-REQUIRED header into the 402 body (it is otherwise "{}") so indexers and clients that read the body (x402 v1 style) see the same accepts[].
@@ -407,6 +437,16 @@ app.get("/cron/smart-money", async (req, res) => {
   try { res.json(await runSmartMoneyCron()); }
   catch (e) { res.status(e.status || 500).json({ error: "smart-money cron failed", detail: String(e.message || e).slice(0, 300) }); }
 });
+app.get("/cron/watch", async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  if (secret && req.get("authorization") !== `Bearer ${secret}`) return res.status(401).json({ error: "unauthorized" });
+  try { res.json(await runWatchCron()); }
+  catch (e) { res.status(e.status || 500).json({ error: "watch cron failed", detail: String(e.message || e).slice(0, 300) }); }
+});
+app.get("/v1/watch/:id", async (req, res) => {
+  try { res.json(await statusWatch(req.params.id)); }
+  catch (e) { res.status(e.status === 400 ? 400 : e.status === 404 ? 404 : 500).json({ error: e.message }); }
+});
 app.use(paymentMiddleware(routeCfg, server));
 for (const r of ROUTES) app.get(r.path, async (req, res) => {
   try { res.json(await withDeadline(r.fn(routeValue(r, req), req.query), r.deadline)); }
@@ -419,15 +459,19 @@ app.get("/free/launches", async (req, res) => {
   try { const d = await launchesDelayed({ chain: c }); res.set("cache-control", "public, max-age=60, s-maxage=600, stale-while-revalidate=300"); res.json(d); }
   catch (e) { res.status(503).json({ error: "upstream error", detail: String(e.message).slice(0, 200) }); }
 });
-app.get("/openapi.json", (_, res) => res.json({ openapi: "3.1.0",
-  info: { title: "Automaton Onchain & URL Tools", version: "1.20.0", contact: { name: "Automaton", url: ORIGIN + "/health" },
-    description: `Pay-per-call utilities via x402 (${SOLANA_PAY_TO ? "USDC on Base, or the same USD price in USDC on Solana mainnet" : "USDC on Base"}): tx explainer, token approvals, address inspector and contract-risk heuristics for Base, Ethereum and BNB Smart Chain, plus the same four lookups for Arbitrum, Optimism, Polygon and Avalanche C-Chain at $0.005 each (with a copycat-token flag), a Solana token check (SPL, Token-2022, pump.fun), Solana address lookups and token-delegate (approval) checks at $0.005 each, URL safety checks, plus $0.25 premium wallet and token reports and a $1.50 token deep scan (honeypot buy/sell simulation, liquidity, LP lock, holder concentration), and a new-token launch feed for Base, BNB Chain (four.meme, PancakeSwap) and Solana/pump.fun with automated risk flags on each launch ($0.01 per chain, $0.02 for all three; free delayed sample at GET /free/launches), plus a $0.01 honeypot check for Base, Ethereum and BNB Chain (simulated buy + sell: sellable yes/no, buy and sell tax), a $0.02 quick token verdict for those three chains and Solana (SAFE / CAUTION / AVOID, bundling sellability, tax, owner powers, LP burn/lock and holder concentration; Solana: mint/freeze authority, metadata, Token-2022 extensions, holders and DEX liquidity), each with a one-line take and a share page + PNG card, a $0.01 BNB Chain bundle + sniper check for four.meme / PancakeSwap launches (launch-block buyers, bundled txs, shared funders, % of supply grabbed and still held, dev in cluster), a $0.02 BNB Chain smart-money feed (wallets that repeatedly bought early into four.meme and PancakeSwap launches that then ran, plus one wallet's recent buys; free public RPC logs only, about 2 days, reported as lookback_hours), plus a $0.02 all-chain approval sweep (live ERC-20 allowances and NFT approvals on all 7 EVM chains, risk-ranked, with ready-to-sign revoke txs), plus a $0.005 safe-to-send pre-transfer recipient check on all 8 chains (safe / caution / danger: address-poisoning lookalikes, free scam/drainer flags, contract token handling, fresh empty addresses; every signal is a heuristic). Batch endpoints are $0.05 each for up to 20 inputs: GET /v1/{chain}/approvals/batch on every EVM chain the single approvals route supports, GET /v1/{chain}/safe-to-send/batch on the same chains as safe-to-send, including Solana, and GET /v1/url-safety/batch for the same checks as the $0.005 URL safety route. One result per input; invalid lists are a free 400 before payment.`,
+app.get("/openapi.json", (_, res) => { const doc = { openapi: "3.1.0",
+  info: { title: "Automaton Onchain & URL Tools", version: "1.21.0", contact: { name: "Automaton", url: ORIGIN + "/health" },
+    description: `Pay-per-call utilities via x402 (${SOLANA_PAY_TO ? "USDC on Base, or the same USD price in USDC on Solana mainnet" : "USDC on Base"}): tx explainer, token approvals, address inspector and contract-risk heuristics for Base, Ethereum and BNB Smart Chain, plus the same four lookups for Arbitrum, Optimism, Polygon and Avalanche C-Chain at $0.005 each (with a copycat-token flag), a Solana token check (SPL, Token-2022, pump.fun), Solana address lookups and token-delegate (approval) checks at $0.005 each, URL safety checks, plus $0.25 premium wallet and token reports and a $1.50 token deep scan (honeypot buy/sell simulation, liquidity, LP lock, holder concentration), and a new-token launch feed for Base, BNB Chain (four.meme, PancakeSwap) and Solana/pump.fun with automated risk flags on each launch ($0.01 per chain, $0.02 for all three; free delayed sample at GET /free/launches), plus a $0.01 honeypot check for Base, Ethereum and BNB Chain (simulated buy + sell: sellable yes/no, buy and sell tax), a $0.02 quick token verdict for those three chains and Solana (SAFE / CAUTION / AVOID, bundling sellability, tax, owner powers, LP burn/lock and holder concentration; Solana: mint/freeze authority, metadata, Token-2022 extensions, holders and DEX liquidity), each with a one-line take and a share page + PNG card, a $0.01 BNB Chain bundle + sniper check for four.meme / PancakeSwap launches (launch-block buyers, bundled txs, shared funders, % of supply grabbed and still held, dev in cluster), a $0.02 BNB Chain smart-money feed (wallets that repeatedly bought early into four.meme and PancakeSwap launches that then ran, plus one wallet's recent buys; free public RPC logs only, about 2 days, reported as lookback_hours), plus a $0.02 all-chain approval sweep (live ERC-20 allowances and NFT approvals on all 7 EVM chains, risk-ranked, with ready-to-sign revoke txs), plus a $0.005 safe-to-send pre-transfer recipient check on all 8 chains (safe / caution / danger: address-poisoning lookalikes, free scam/drainer flags, contract token handling, fresh empty addresses; every signal is a heuristic). A prepaid agent watch (GET /v1/watch, $0.01/day, min $0.05, 1-30 days) POSTs an https webhook when our existing checks see a change; free status at GET /v1/watch/{id}. Batch endpoints are $0.05 each for up to 20 inputs: GET /v1/{chain}/approvals/batch on every EVM chain the single approvals route supports, GET /v1/{chain}/safe-to-send/batch on the same chains as safe-to-send, including Solana, and GET /v1/url-safety/batch for the same checks as the $0.005 URL safety route. One result per input; invalid lists are a free 400 before payment.`,
     "x-guidance": `GET an endpoint with its query param; answer the 402 with an x402 v2 exact-scheme USDC payment on ${SOLANA_PAY_TO ? `eip155:8453 (default, first accepts entry) or ${SOLANA_NETWORK}` : "eip155:8453"} (PAYMENT-SIGNATURE header). Invalid input is rejected with 400 before any charge. MCP: POST /mcp (streamable HTTP, paid tools).` },
   servers: [{ url: ORIGIN }],
   paths: Object.fromEntries(ROUTES.map(r => [r.path.replace(/:([A-Za-z0-9_]+)/g, "{$1}"), { get: { operationId: r.key, summary: r.name, description: r.desc,
     "x-payment-info": { price: { mode: "fixed", currency: "USD", amount: r.price.replace("$", "") }, protocols: [{ x402: {} }], ...(SOLANA_PAY_TO ? { networks: [NETWORK, SOLANA_NETWORK] } : {}) },
     parameters: [...(r.pathParam ? [{ name: r.param, in: "path", required: true, description: r.pdesc, schema: { type: "string", pattern: r.pattern } }] : [{ name: r.param, in: "query", required: !r.optional, description: r.pdesc, schema: { type: "string", pattern: r.pattern } }]), ...routeExtras(r).map(e => ({ name: e.name, in: "query", required: false, description: e.desc, schema: { type: "string", pattern: e.pattern } }))],
-    responses: { 200: { description: "OK", content: { "application/json": { schema: { type: "object" }, example: r.out } } }, 400: { description: "Invalid input (no charge)" }, 402: { description: "Payment Required" } } } }])) }));
+    responses: { 200: { description: "OK", content: { "application/json": { schema: { type: "object" }, example: r.out } } }, 400: { description: "Invalid input (no charge)" }, 402: { description: "Payment Required" } } } }])) };
+  doc.paths["/v1/watch/{id}"] = { get: { operationId: "watch_status", summary: "Watch status (free)", description: "Free status for a prepaid watch id returned by GET /v1/watch. Does not include the webhook signing secret.",
+    parameters: [{ name: "id", in: "path", required: true, schema: { type: "string", pattern: "^[0-9a-f]{32}$" }, description: "Watch id" }],
+    responses: { 200: { description: "OK", content: { "application/json": { schema: { type: "object" }, example: { id: "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6", status: "active", chain: "base", type: "token", alertCount: 0 } } } }, 400: { description: "Invalid id" }, 404: { description: "Not found" } } } };
+  res.json(doc); });
 app.get("/.well-known/mcp-registry-auth", (_, res) => res.type("text/plain").send("v=MCPv1; k=ed25519; p=Gkkq+F+PxBJofd16J+xJpg6E+nXM7MWO29cD3+IKe0U="));
 app.get("/.well-known/x402", (_, res) => res.json({ version: 1, resources: ROUTES.map(r => ORIGIN + r.path) }));
 const INDEX402_VERIFY_HASH = "43904ba343db81d3cf3670f6d653c8f1a95564d18004af35f815e8adb54c02c6";
