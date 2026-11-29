@@ -1,5 +1,8 @@
 {
   "rewrites": [{ "source": "/(.*)", "destination": "/api" }],
-  "crons": [{ "path": "/cron/smart-money", "schedule": "*/10 * * * *" }],
+  "crons": [
+    { "path": "/cron/smart-money", "schedule": "*/10 * * * *" },
+    { "path": "/cron/watch", "schedule": "*/30 * * * *" }
+  ],
   "functions": { "api/index.js": { "maxDuration": 60, "includeFiles": "assets/**" } }
 }
