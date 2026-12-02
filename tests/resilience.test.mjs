@@ -14,7 +14,7 @@ const BASE = `http://127.0.0.1:${srv.address().port}`;
 test.after(() => { srv.close(); for (const s of sockets) s.destroy(); hang.close(); });
 
 test("402 comes back fast while the facilitator hangs (cold start)", { timeout: 30000 }, async () => {
-  for (const [path, amount] of [["/v1/arbitrum/address", "5000"], ["/v1/avalanche/address", "5000"], ["/v1/polygon/address", "5000"], ["/v1/optimism/tx", "5000"], ["/v1/base/tx", "10000"]]) {
+  for (const [path, amount] of [["/v1/arbitrum/address", "10000"], ["/v1/avalanche/address", "10000"], ["/v1/polygon/address", "10000"], ["/v1/optimism/tx", "10000"], ["/v1/base/tx", "10000"]]) {
     for (let i = 0; i < 2; i++) { const t = Date.now(); const r = await fetch(BASE + path); const ms = Date.now() - t;
       assert.equal(r.status, 402, path); assert.ok(ms < 4000, `${path} took ${ms} ms`);
       const req = JSON.parse(Buffer.from(r.headers.get("payment-required"), "base64").toString()); const a = req.accepts[0];

@@ -4,7 +4,7 @@ import { APP_JS, PAY_JS, PAY_VER } from "./check-assets.js";
 import { createHash } from "node:crypto";
 const APP_VER = createHash("sha256").update(APP_JS).digest("hex").slice(0, 8); // cache-bust app.js when only the page logic changes
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-export function mountCheck(app, { ORIGIN, PAY_TO, SOLANA_PAY_TO = "", SOLANA_NETWORK = "", PRICE, PRICE_DEEP = "$1.50", PRICE_SOL = "$0.005", PRICE_SWEEP = "$0.02", PRICE_BUNDLE = "$0.01", PRICE_HONEYPOT = "$0.01", PRICE_VERDICT = "$0.02", PRICE_SAFE = "$0.005" }) {
+export function mountCheck(app, { ORIGIN, PAY_TO, SOLANA_PAY_TO = "", SOLANA_NETWORK = "", PRICE, PRICE_DEEP = "$1.50", PRICE_SOL = "$0.01", PRICE_SWEEP = "$0.02", PRICE_BUNDLE = "$0.01", PRICE_HONEYPOT = "$0.01", PRICE_VERDICT = "$0.02", PRICE_SAFE = "$0.005" }) {
   const REPO = "https://github.com/povrouyre-wq/automaton-onchain-tools";
   const TITLE = "Check a wallet or token before you trust it | Automaton";
   const DESC = `Pay-per-report crypto safety check. Paste a wallet or token address, pay ${PRICE} in USDC on Base with your own wallet, and get a plain-English risk report. No signup.`;

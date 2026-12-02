@@ -20,14 +20,14 @@ test("token and spender addresses are valid checksummed; every approval-checked 
     for (const [k, [a, d]] of Object.entries(C.tokens)) { assert.equal(getAddress(a), a, `${c} ${k}`); assert.ok([6, 8, 18].includes(d)); if (k !== "JOE" && k !== "LINK") assert.ok(OFFICIAL_ADDRESSES[c].has(a.toLowerCase()), `${c} ${k} official`); }
     for (const [k, a] of Object.entries(C.spenders)) assert.equal(getAddress(a), a, `${c} ${k}`); }
 });
-test("route table: 4 paid lookups per new chain at $0.005, descriptions <= 500 chars, 402 on bare request", async () => {
+test("route table: 4 paid lookups per new chain at $0.01, descriptions <= 500 chars, 402 on bare request", async () => {
   await withServer(async base => {
     const h = await (await fetch(base + "/health")).json();
     for (const e of h.endpoints) assert.ok(e.description.length <= 500, e.url);
     for (const c of NEW) for (const p of ["tx", "approvals", "address", "contract-risk"]) {
-      const e = h.endpoints.find(x => x.url.includes(`/v1/${c}/${p}?`)); assert.ok(e, `${c}/${p}`); assert.equal(e.price, "$0.005");
+      const e = h.endpoints.find(x => x.url.includes(`/v1/${c}/${p}?`)); assert.ok(e, `${c}/${p}`); assert.equal(e.price, "$0.01");
       const r = await fetch(`${base}/v1/${c}/${p}`); assert.equal(r.status, 402, `${c}/${p}`);
-      const req = JSON.parse(Buffer.from(r.headers.get("payment-required"), "base64").toString()); assert.equal(req.accepts[0].amount, "5000"); }
+      const req = JSON.parse(Buffer.from(r.headers.get("payment-required"), "base64").toString()); assert.equal(req.accepts[0].amount, "10000"); }
     // Existing chains keep their prices.
     assert.equal(h.endpoints.find(x => x.url.includes("/v1/base/tx?")).price, "$0.01");
     const bad = await fetch(`${base}/v1/polygon/address?address=0x123`); assert.equal(bad.status, 400);

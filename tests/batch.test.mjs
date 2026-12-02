@@ -125,7 +125,7 @@ test("approvals and safe-to-send batches reuse the lookup and keep per-item fail
 
 test("402 for batch routes is $0.05 on the same rail; bad input is a free 400", { timeout: 30000 }, async () => {
   const single = pay(await fetch(`${BASE}/v1/base/approvals?address=${A}`));
-  assert.equal(single.accepts[0].amount, "5000");
+  assert.equal(single.accepts[0].amount, "10000");
   const singleSafe = pay(await fetch(`${BASE}/v1/base/safe-to-send?to=${A}`));
   assert.equal(singleSafe.accepts[0].amount, "5000");
 
@@ -201,7 +201,7 @@ test("402 for batch routes is $0.05 on the same rail; bad input is a free 400", 
   assert.equal(sop.operationId, "solana_safe_to_send_batch");
   assert.equal(sop["x-payment-info"].price.amount, "0.05");
   assert.equal(sop.parameters.find(p => p.name === "from").required, false);
-  assert.equal(o.paths["/v1/base/approvals"].get["x-payment-info"].price.amount, "0.005");
+  assert.equal(o.paths["/v1/base/approvals"].get["x-payment-info"].price.amount, "0.01");
   assert.equal(o.paths["/v1/base/safe-to-send"].get["x-payment-info"].price.amount, "0.005");
   assert.equal(EVM.filter(c => o.paths[`/v1/${c}/approvals/batch`]).length, 7);
   assert.equal(SAFE.filter(c => o.paths[`/v1/${c}/safe-to-send/batch`]).length, 8);
