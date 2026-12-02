@@ -84,7 +84,7 @@ test("RPC failover: a hung RPC costs one timeout, then the next RPC answers", { 
   } finally { for (const s of socks) s.destroy(); hang.close(); good.close(); }
 });
 
-test("paywall: new Solana paths answer 402 ($0.005, exact USDC on Base) and reject bad input free with 400", { timeout: 30000 }, async () => {
+test("paywall: new Solana paths answer 402 ($0.01, exact USDC on Base) and reject bad input free with 400", { timeout: 30000 }, async () => {
   Object.assign(process.env, { NO_LISTEN: "1", X402_NETWORK: "eip155:8453", SUPPORTED_WAIT_MS: "500" });
   const { default: app } = await import("../server.js");
   const srv = app.listen(0); await new Promise(r => srv.once("listening", r));
@@ -92,11 +92,11 @@ test("paywall: new Solana paths answer 402 ($0.005, exact USDC on Base) and reje
     for (const p of ["/v1/solana/address", "/v1/solana/delegates"]) {
       for (const q of ["", "?address=" + OWNER]) { const r = await fetch(B + p + q); assert.equal(r.status, 402, p + q);
         const req = JSON.parse(Buffer.from(r.headers.get("payment-required"), "base64").toString()), a = req.accepts[0];
-        assert.equal(a.scheme, "exact"); assert.equal(a.network, "eip155:8453"); assert.equal(a.amount, "5000"); assert.equal(a.asset, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
+        assert.equal(a.scheme, "exact"); assert.equal(a.network, "eip155:8453"); assert.equal(a.amount, "10000"); assert.equal(a.asset, "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
         assert.equal(a.payTo.toLowerCase(), "0x679af3a893edd0aef4ac4c7776ba581b238c0717"); assert.ok(req.extensions?.bazaar); assert.ok(req.resource.description.length <= 500); }
       const bad = await fetch(B + p + "?address=0x679af3a893eDd0AeF4ac4c7776Ba581b238C0717", { headers: { "payment-signature": "x" } }); assert.equal(bad.status, 400); }
     const o = await (await fetch(B + "/openapi.json")).json();
-    for (const p of ["/v1/solana/address", "/v1/solana/delegates"]) { assert.equal(o.paths[p].get["x-payment-info"].price.amount, "0.005"); assert.ok(o.paths[p].get.description.length <= 500); }
+    for (const p of ["/v1/solana/address", "/v1/solana/delegates"]) { assert.equal(o.paths[p].get["x-payment-info"].price.amount, "0.01"); assert.ok(o.paths[p].get.description.length <= 500); }
     const w = await (await fetch(B + "/.well-known/x402")).json(); assert.ok(w.resources.some(u => u.endsWith("/v1/solana/delegates")));
   } finally { srv.close(); }
 });
