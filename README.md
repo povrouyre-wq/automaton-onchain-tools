@@ -2,7 +2,7 @@
 
 [![M8ven Score](https://m8ven.ai/badge/mcp/povrouyre-wq-automaton-onchain-tools-1wyi9g?v=0e560c4d737408fa245aa4e54cf10936)](https://m8ven.ai/mcp/povrouyre-wq-automaton-onchain-tools-1wyi9g?s=readme)
 
-Pay-per-call crypto and security APIs for AI agents. You pay with **x402**: $0.005 to $0.02 per call, or $0.05 for a batch of up to 20 addresses or URLs, in **USDC on Base** (`eip155:8453`). When `SOLANA_PAY_TO` is set, the same USD price is also accepted as native **USDC on Solana** (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`); Base stays the first `accepts` entry. There's no signup and no API key. An MCP server is included.
+Pay-per-call crypto, security, and weather APIs for AI agents. You pay with **x402**: $0.001 to $0.02 per call, or $0.05 for a batch of up to 20 addresses or URLs, in **USDC on Base** (`eip155:8453`). Weather is $0.002. Geocoding a city is $0.001. When `SOLANA_PAY_TO` is set, the same USD price is also accepted as native **USDC on Solana** (`solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp`); Base stays the first `accepts` entry. There's no signup and no API key. An MCP server is included.
 
 **Live:** https://automaton-tx-explainer.vercel.app · [OpenAPI](https://automaton-tx-explainer.vercel.app/openapi.json) · [llms.txt](https://automaton-tx-explainer.vercel.app/llms.txt) · [x402 discovery](https://automaton-tx-explainer.vercel.app/.well-known/x402)
 
@@ -10,7 +10,7 @@ Pay-per-call crypto and security APIs for AI agents. You pay with **x402**: $0.0
 
 ## Endpoints
 
-`{chain}` is one of `base`, `ethereum`, `bsc`, `arbitrum`, `optimism`, `polygon` or `avalanche` (C-Chain). Safe to send also accepts `solana`. With the Solana token check, the Solana address and delegate lookups, the launch feeds, the three quick-verdict routes, the eight safe-to-send routes, the two BNB smart-money routes, the seven approval batch routes, the eight safe-to-send batch routes and the URL safety batch that gives 78 paid tools.
+`{chain}` is one of `base`, `ethereum`, `bsc`, `arbitrum`, `optimism`, `polygon` or `avalanche` (C-Chain). Safe to send also accepts `solana`. With the Solana token check, the Solana address and delegate lookups, the launch feeds, the three quick-verdict routes, the eight safe-to-send routes, the two BNB smart-money routes, the seven approval batch routes, the eight safe-to-send batch routes, the URL safety batch, current weather, the weather forecast and city geocoding that gives 82 paid tools.
 
 **Arbitrum, Optimism, Polygon and Avalanche** get the four per-chain lookups only (tx, approvals, address, contract-risk), all at **$0.01**, and their address and contract-risk responses carry the copycat-token flag (see below). They are not part of the gas snapshot, portfolio, wallet/token reports, deep scan or launch feeds, which stay on Base, Ethereum and BNB Chain.
 
@@ -26,6 +26,9 @@ Pay-per-call crypto and security APIs for AI agents. You pay with **x402**: $0.0
 | Multi-chain Gas Snapshot | `GET /v1/gas?chain=all` | $0.005 | Gas price, base fee, utilization, est. cost of transfer/ERC-20/swap |
 | ENS / Basename Resolver | `GET /v1/ens?name=vitalik.eth` | $0.005 | Name to address + text records, or reverse lookup |
 | Calldata Decoder | `GET /v1/decode?data=0x…` | $0.005 | Decode calldata before signing, with plain-English warnings |
+| Current Weather | `GET /v1/weather/current?place=Oslo` | $0.002 | Current conditions for a city name or `latitude,longitude`. MET Norway worldwide (CC BY 4.0). US locations use the National Weather Service when it answers |
+| Weather Forecast | `GET /v1/weather/forecast?place=Oslo` | $0.002 | Up to 7 days for a city name or `latitude,longitude`. Same sources and attribution as current weather |
+| City Geocoder | `GET /v1/geocode?place=Springfield, IL` | $0.001 | City name to coordinates, or `latitude,longitude` to the nearest city. Bundled GeoNames places with population ≥ 15000 (CC BY 4.0). Ambiguous names return the largest match plus alternatives |
 | Wallet Portfolio | `GET /v1/portfolio?address=0x…` | $0.01 | Native + 8 major token balances on Base, Ethereum, BNB |
 | Wallet Security Report | `GET /v1/wallet-report?address=0x…` | $0.25 | One-call wallet report across 3 chains: balances, approvals, 7702 delegation, plain-English summary |
 | Token Due-Diligence Report | `GET /v1/token-report?address=0x…&chain=base` | $0.25 | Metadata, proxy, owner/admin, owner holdings, Sourcify, mint/pause/blacklist/fee flags |
@@ -191,15 +194,26 @@ PAY_TO=0xYourAddress node server.js   # Base Sepolia + x402.org facilitator by d
 # SOLANA_PAY_TO=<base58 address>      # optional: also accept native USDC on Solana mainnet
 ```
 
-Environment variables: `SOLANA_RPC`, `PAY_TO`, `SOLANA_PAY_TO` (base58 Solana address; unset keeps Base as the only payment option), `X402_NETWORK` (`eip155:8453` for mainnet), `FACILITATOR_URL` (`cdp` uses `CDP_API_KEY_ID` / `CDP_API_KEY_SECRET`; the same facilitator settles Solana, and PayAI's public facilitator lists Solana mainnet with no extra credentials), `PRICE`, `PRICE_SMALL`, `PRICE_SAFE` (default `$0.005`), `PRICE_VERDICT` (default `$0.02`), `PRICE_BATCH` (default `$0.05`), `PUBLIC_ORIGIN`, `BASE_RPC`, `ETH_RPC`, `BSC_RPC`. Deploys to Vercel as-is (`api/index.js`). A merge to `main` is what Vercel deploys.
+Environment variables: `SOLANA_RPC`, `PAY_TO`, `SOLANA_PAY_TO` (base58 Solana address; unset keeps Base as the only payment option), `X402_NETWORK` (`eip155:8453` for mainnet), `FACILITATOR_URL` (`cdp` uses `CDP_API_KEY_ID` / `CDP_API_KEY_SECRET`; the same facilitator settles Solana, and PayAI's public facilitator lists Solana mainnet with no extra credentials), `PRICE`, `PRICE_SMALL`, `PRICE_SAFE` (default `$0.005`), `PRICE_VERDICT` (default `$0.02`), `PRICE_BATCH` (default `$0.05`), `PRICE_WEATHER` (default `$0.002`), `PRICE_GEOCODE` (default `$0.001`), `PUBLIC_ORIGIN`, `BASE_RPC`, `ETH_RPC`, `BSC_RPC`. Deploys to Vercel as-is (`api/index.js`). A merge to `main` is what Vercel deploys.
 
 The Solana `payTo` wallet needs an associated token account for native USDC (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`) before a payment can land. Creating that account is a separate transaction the wallet signs; the facilitator's `feePayer` sponsors the x402 payment itself, not that setup.
 
 ## Data sources
 
-All data comes from free public sources: public RPCs, openchain.xyz signatures, Sourcify, ENS, MetaMask eth-phishing-detect, Phishing.Database, RDAP, GoPlus (approval security and address security), and Blockscout / Routescan transaction lists.
+All data comes from free public sources: public RPCs, openchain.xyz signatures, Sourcify, ENS, MetaMask eth-phishing-detect, Phishing.Database, RDAP, GoPlus (approval security and address security), Blockscout / Routescan transaction lists, MET Norway locationforecast, the U.S. National Weather Service, and a bundled GeoNames cities list.
 
-Risk and safety outputs are heuristics. They are not audits, security advice or financial advice.
+### Weather and geocoding
+
+`GET /v1/weather/current?place=…` and `GET /v1/weather/forecast?place=…` are $0.002 (`PRICE_WEATHER`). `GET /v1/geocode?place=…` is $0.001 (`PRICE_GEOCODE`). `place` is a city name (`Oslo`, `Springfield, IL`, `São Paulo`, `Saint Louis`) or `latitude,longitude` (`59.9139,10.7522`). A missing `place` is a 402. A malformed place, a latitude or longitude out of range, or a city that is not in the list is a free 400 before payment.
+
+- **Cities:** `assets/geonames-cities.json.gz` is populated places from the GeoNames `cities15000` dump (reported population at least 15,000), plus admin1 and country names. GeoNames is CC BY 4.0. See `assets/geonames-LICENSE.txt`. The file is not MIT. Rebuild with `node scripts/build-geonames.mjs`. The largest match wins. Add a region after a comma (`Paris, TX` or `Paris, France`) to pick a different one. The response includes up to five alternatives. `place=latitude,longitude` on `/v1/geocode` returns the nearest listed city and `distanceKm`. Names under 15,000 population are not in the list; pass coordinates instead.
+- **Global weather:** [MET Norway locationforecast 2.0 compact](https://api.met.no/weatherapi/locationforecast/2.0/). Based on data from MET Norway. Licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) and the Norwegian Licence for Open Government Data (NLOD) 2.0. MET Norway does not endorse this service. Requests send a User-Agent identifying this app and reuse ETag / Expires on a warm instance. Temperatures in the response are Celsius, wind is meters per second, precipitation is millimeters.
+- **United States:** [api.weather.gov](https://www.weather.gov/) (public domain) when the city is in the US, or when coordinates are not near a non-US city and fall in a US bounding box (continental US, Alaska, Hawaii, Puerto Rico). If that API does not answer, the response says so and uses MET Norway. US forecast periods are the National Weather Service day/night periods (about 7 days). Current conditions use their hourly forecast.
+- Every weather and geocode response includes `attribution` and a `credit` string for the sources actually used. A city resolved from GeoNames is credited even when the forecast itself came from the National Weather Service.
+
+The December 2026 lookup price test is unchanged: the 31 single-lookup routes (tx, approvals, address, and contract-risk on the seven EVM chains, plus Solana token, address, and delegates) stay at $0.01. `/v1/url-safety` stays at $0.005. These three routes are additive.
+
+Risk and safety outputs are heuristics. They are not audits, security advice or financial advice. Weather outputs are forecasts, not warnings.
 
 ## License
 
