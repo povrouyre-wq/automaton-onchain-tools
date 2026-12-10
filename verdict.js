@@ -37,6 +37,8 @@ const short = a => (a ? a.slice(0, 6) + "…" + a.slice(-4) : "");
 // SAFE only when it is sellable, combined tax < 3%, LP burn/lock >= 50% and conclusive,
 // holder concentration is a full read under 20% (or was not available — that gap is an info
 // finding, not a silent pass on a made-up number), and none of the triggers above fired.
+// A missing simulation (sellable null: this chain's pool is on a DEX the simulator does not
+// cover) is CAUTION. It is not AVOID and it is not treated as a successful sell.
 // Residual caveats (renounced admin selectors, unverified source, a non-renounced owner with
 // no mint/blacklist/pause/fee selector) stay in findings and do not raise the verdict.
 //
@@ -48,6 +50,7 @@ export function scoreTokenVerdict(f) {
   const findings = [];
   const add = (tier, severity, note) => findings.push({ tier, severity, note });
   if (f.sellable === false) add("AVOID", "high", `Not sellable: the simulated sell failed${f.sellFail ? ` (${f.sellFail})` : ""}.`);
+  else if (f.sellable !== true) add("CAUTION", "medium", f.simNote || "Sell simulation was not run, so this cannot be called safe.");
   else if (tax >= 50) add("AVOID", "high", `Buy plus sell tax is ${tax}% (buy ${r2(buy)}%, sell ${r2(sell)}%), which takes most of a round trip.`);
   else if (tax >= 10) add("AVOID", "high", `Buy plus sell tax is ${tax}% (buy ${r2(buy)}%, sell ${r2(sell)}%).`);
   else if (tax >= 3) add("CAUTION", "medium", `Buy plus sell tax is ${tax}% (buy ${r2(buy)}%, sell ${r2(sell)}%).`);
@@ -98,7 +101,7 @@ export function verdictSummary(name, chainName, scored) {
 const V4 = ["0x498581fF718922c3f8e6A244956aF099B2652b2b", "0x000000000004444c5dc75cB358380D2e3dE08A90", "0x28e2Ea090877bF75740558f6BFB36A5ffeE9e9dF"];
 
 export async function tokenVerdict(chain, address, opts = {}) {
-  if (!HONEYPOT_CHAINS.includes(chain)) throw fail(400, "chain must be base, ethereum or bsc");
+  if (!HONEYPOT_CHAINS.includes(chain)) throw fail(400, "chain must be " + HONEYPOT_CHAINS.join(", "));
   const C = CHAINS[chain], t0 = Date.now(), token = getAddress(address);
   const [hp, risk, pools, supply] = await Promise.all([
     honeypotCheck(chain, token, opts),
@@ -112,7 +115,7 @@ export async function tokenVerdict(chain, address, opts = {}) {
   const poolObj = (pools || []).find(p => low(p.address) === low(hp.pool?.address))
     || (hp.pool?.address ? { kind: String(hp.pool.type || "").startsWith("concentrated") ? "v3" : "v2", address: hp.pool.address } : null);
   const known = { [low(DEAD)]: "dead address (burn)", [low(ZERO)]: "zero address (burn)", [low(token)]: "token contract itself" };
-  for (const p of pools || []) known[low(p.address)] = `${p.dex}${p.fee ? " " + p.fee / 10000 + "%" : ""} pool`;
+  for (const p of pools || []) if (p.address && /^0x[0-9a-fA-F]{40}$/.test(p.address)) known[low(p.address)] = `${p.dex}${p.fee ? " " + p.fee / 10000 + "%" : ""} pool`;
   if (hp.pool?.address && !known[low(hp.pool.address)]) known[low(hp.pool.address)] = `${hp.pool.dex || "pool"} pool`;
   if (owner && owner !== ZERO && !known[low(owner)]) known[low(owner)] = "owner (kept in concentration)";
   for (const k of V4) known[low(k)] = "Uniswap V4 PoolManager";
@@ -138,6 +141,7 @@ export async function tokenVerdict(chain, address, opts = {}) {
   if (pools == null) could.push("Pool list for holder labels failed; concentration may count a pool as a wallet.");
   if (!hold?.available) could.push("Top holders: " + (hold?.reason || "unavailable."));
   else if (hold.partial && hold.note) could.push(hold.note);
+  if (hp.sellable == null) could.push("Sell simulation: " + (hp.simulation?.reason || "not run. This is not a sellable or safe result."));
   if (unknown) could.push("Contract risk: " + risk._error);
   else if (risk.sourcify?.contract?.verified == null) could.push("Sourcify verification could not be checked.");
 
@@ -148,7 +152,9 @@ export async function tokenVerdict(chain, address, opts = {}) {
     : "UUPS-style upgrade function is present, so the logic can change.";
   const sellFail = hp.sellable === false ? [hp.simulation?.failedAt, hp.simulation?.revertReason].filter(Boolean).join(": ") : "";
   const input = {
-    sellable: hp.sellable === true, buyTaxPct: r2(hp.buyTaxPct), sellTaxPct: r2(hp.sellTaxPct), sellFail,
+    sellable: hp.sellable === true ? true : hp.sellable === false ? false : null,
+    simNote: hp.sellable == null ? `Sell simulation was not run${hp.simulation?.reason ? ` (${hp.simulation.reason})` : ""}, so this cannot be called safe.` : null,
+    buyTaxPct: r2(hp.buyTaxPct), sellTaxPct: r2(hp.sellTaxPct), sellFail,
     ownerRenounced: unknown ? null : owner === ZERO || owner == null, ownerType: unknown ? null : risk.ownerType ?? null,
     isProxy: unknown ? null : !!proxy, proxyNote, paused: !unknown && risk.paused === true,
     canMint: unknown ? null : !!caps.mint, canPause: unknown ? null : !!caps.pause,

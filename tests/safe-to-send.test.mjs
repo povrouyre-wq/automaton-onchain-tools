@@ -63,7 +63,7 @@ test("counterparties drop the subject and stay case-insensitive on EVM", () => {
   assert.deepEqual(cps.sort(), [KNOWN, "0x5555555555555555555555555555555555555555"].sort());
 });
 
-const CHAINS8 = ["base", "ethereum", "bsc", "arbitrum", "optimism", "polygon", "avalanche", "solana"];
+const CHAINS8 = ["base", "ethereum", "bsc", "arbitrum", "optimism", "polygon", "avalanche", "robinhood", "solana"];
 const evm = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", sol = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 for (const c of CHAINS8) test(`402 for /v1/${c}/safe-to-send: $0.005 USDC on Base, Bazaar lists to/from/token; bad input is a free 400`, { timeout: 20000 }, async () => {
   const bare = await fetch(`${BASE}/v1/${c}/safe-to-send`); assert.equal(bare.status, 402);
@@ -89,9 +89,9 @@ for (const c of CHAINS8) test(`402 for /v1/${c}/safe-to-send: $0.005 USDC on Bas
   else assert.equal((await fetch(`${BASE}/v1/solana/safe-to-send?to=${evm}`)).status, 400);
 });
 
-test("openapi 1.21.0 lists the route, and /check offers it", async () => {
+test("openapi 1.22.0 lists the route, and /check offers it", async () => {
   const o = await (await fetch(BASE + "/openapi.json")).json();
-  assert.equal(o.info.version, "1.21.0");
+  assert.equal(o.info.version, "1.22.0");
   const op = o.paths["/v1/base/safe-to-send"].get;
   assert.equal(op.operationId, "base_safe_to_send");
   assert.match(op.description, /^Use when: /);
@@ -102,7 +102,7 @@ test("openapi 1.21.0 lists the route, and /check offers it", async () => {
   assert.equal(params.find(p => p.name === "token").required, false);
   assert.ok(o.paths["/v1/solana/safe-to-send"]);
   const w = await (await fetch(BASE + "/.well-known/x402")).json();
-  assert.equal(CHAINS8.filter(c => w.resources.some(u => u.endsWith(`/v1/${c}/safe-to-send`))).length, 8);
+  assert.equal(CHAINS8.filter(c => w.resources.some(u => u.endsWith(`/v1/${c}/safe-to-send`))).length, 9);
   const html = await (await fetch(BASE + "/check")).text();
   assert.match(html, /value="safetosend"/); assert.match(html, /Safe to send/);
   const js = await (await fetch(BASE + "/check/app.js")).text();
