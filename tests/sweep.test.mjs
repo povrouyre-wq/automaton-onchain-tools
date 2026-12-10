@@ -39,7 +39,7 @@ test("402 for /v1/approvals/sweep: $0.02 USDC on Base with Bazaar discovery; bad
 });
 test("live sweep finds known approvals (vitalik.eth) across chains, with revoke txs and per-chain status", { timeout: 60000 }, async () => {
   const r = await approvalSweep("0xd8da6bf26964af9d7eed9e03e53415d37aa96045");
-  assert.equal(r.chains.length, 7); for (const c of r.chains) assert.ok(["ok", "partial", "error"].includes(c.status));
+  assert.equal(r.chains.length, 8); for (const c of r.chains) assert.ok(["ok", "partial", "error"].includes(c.status));
   assert.ok(r.counts.live > 10, "has live approvals"); assert.ok(r.approvals.length <= 200);
   const risky = r.approvals.filter(a => a.severity !== "low"); assert.ok(risky.length > 0); for (const a of risky) assert.ok(a.revokeTx?.data && a.revokeTx.value === "0" && a.revokeTx.chainId === a.chainId);
   for (let i = 1; i < r.approvals.length; i++) assert.ok(r.approvals[i - 1].riskScore >= r.approvals[i].riskScore, "sorted by risk");

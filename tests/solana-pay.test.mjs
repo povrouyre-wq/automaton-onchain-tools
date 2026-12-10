@@ -84,7 +84,7 @@ test("SOLANA_PAY_TO unset: 402 lists only Base, even if the facilitator advertis
     assert.deepEqual(a.extra, { name: "USD Coin", version: "2" });
     assert.ok(req.extensions?.bazaar);
     const o = await (await fetch(app.base + "/openapi.json")).json();
-    assert.equal(o.info.version, "1.21.0");
+    assert.equal(o.info.version, "1.22.0");
     assert.match(o.info.description, /^Pay-per-call utilities via x402 \(USDC on Base\):/);
     assert.equal(o.info["x-guidance"].includes(SOL_NET), false);
     assert.equal(o.paths["/v1/gas"].get["x-payment-info"].networks, undefined);
@@ -132,7 +132,7 @@ test("SOLANA_PAY_TO set: every sampled paid route lists Base then Solana USDC, w
       assert.ok(req.resource.description.length <= 500);
     }
     const o = await (await fetch(app.base + "/openapi.json")).json();
-    assert.equal(o.info.version, "1.21.0");
+    assert.equal(o.info.version, "1.22.0");
     assert.match(o.info.description, /USDC on Solana mainnet/);
     assert.match(o.info["x-guidance"], new RegExp(`eip155:8453 \\(default, first accepts entry\\) or ${SOL_NET.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
     assert.deepEqual(o.paths["/v1/base/tx"].get["x-payment-info"].networks, ["eip155:8453", SOL_NET]);

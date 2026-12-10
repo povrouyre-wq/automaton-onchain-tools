@@ -44,6 +44,10 @@ test("verdict thresholds", () => {
   assert.equal(v({ copycatName: true, copycatNote: "name copies a major token (USDC) but isn't the real contract" }), "AVOID");
   assert.equal(scoreTokenVerdict({ ...clean, copycatName: true }).riskLevel, "high");
   assert.equal(v({ contractRiskUnknown: true }), "CAUTION");
+  assert.equal(v({ sellable: null, buyTaxPct: null, sellTaxPct: null }), "CAUTION");
+  assert.equal(scoreTokenVerdict({ ...clean, sellable: null }).verdict, "CAUTION");
+  assert.ok(!scoreTokenVerdict({ ...clean, sellable: null }).findings.some(f => /both worked/i.test(f.note)));
+  assert.notEqual(scoreTokenVerdict({ ...clean, sellable: null }).verdict, "SAFE");
   const both = scoreTokenVerdict({ ...clean, copycatName: true, isProxy: true });
   assert.equal(both.verdict, "AVOID");
   assert.ok(both.findings.some(f => /proxy/i.test(f.note)));
@@ -64,7 +68,7 @@ for (const c of ["base", "ethereum", "bsc"]) test(`402 for /v1/${c}/verdict: $0.
   assert.equal((await fetch(`${BASE}/v1/${c}/verdict?token=0x123`)).headers.get("payment-required"), null);
   const o = await (await fetch(BASE + "/openapi.json")).json();
   assert.equal(o.paths[`/v1/${c}/verdict`].get.operationId, `${c}_token_verdict`);
-  assert.equal(o.info.version, "1.21.0");
+  assert.equal(o.info.version, "1.22.0");
   assert.match(o.paths[`/v1/${c}/verdict`].get.description, /^Use when: /);
   const w = await (await fetch(BASE + "/.well-known/x402")).json();
   assert.ok(w.resources.some(u => u.endsWith(`/v1/${c}/verdict`)));

@@ -1,4 +1,4 @@
-// All-chains approval sweep ($0.02): finds live ERC-20 allowances and NFT setApprovalForAll approvals for one wallet on all 7 EVM chains,
+// All-chains approval sweep ($0.02): finds live ERC-20 allowances and NFT setApprovalForAll approvals for one wallet on all 8 EVM chains,
 // ranks them by risk (unlimited, unknown spender, unverified or non-contract spender, flagged spender) and returns a ready-to-sign revoke tx for each risky one.
 // Discovery (free, keyless): GoPlus approval-security API, Approval/ApprovalForAll event logs from Blockscout / Routescan explorers, and our
 // known token x spender pairs. Every candidate is then re-read onchain (allowance / isApprovedForAll), so stale index data never shows up as live.
@@ -26,6 +26,8 @@ export const LOG_SOURCES = {
   polygon: [["blockscout", "https://polygon.blockscout.com/api"]],
   avalanche: [["routescan", "https://api.routescan.io/v2/network/mainnet/evm/43114/etherscan/api"]],
   bsc: [],
+  // Blockscout is the chain explorer. Its API is the same Etherscan-compatible module=logs shape as the other Blockscout hosts.
+  robinhood: [["blockscout", "https://robinhoodchain.blockscout.com/api"]],
 };
 // GoPlus approval-security coverage (chain ids). Optimism and Avalanche are not supported by GoPlus for approvals.
 const GOPLUS_ERC20 = new Set([1, 56, 8453, 42161, 137]), GOPLUS_NFT = new Set([1, 56, 42161, 137]);

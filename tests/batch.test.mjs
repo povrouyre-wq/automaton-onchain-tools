@@ -22,7 +22,7 @@ const B = "0x2222222222222222222222222222222222222222";
 const C = "0x3333333333333333333333333333333333333333";
 const SOL = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const SOL2 = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
-const EVM = ["base", "ethereum", "bsc", "arbitrum", "optimism", "polygon", "avalanche"];
+const EVM = ["base", "ethereum", "bsc", "arbitrum", "optimism", "polygon", "avalanche", "robinhood"];
 const SAFE = [...EVM, "solana"];
 const pay = res => JSON.parse(Buffer.from(res.headers.get("payment-required"), "base64").toString());
 const addr = n => "0x" + n.toString(16).padStart(40, "0");
@@ -190,7 +190,7 @@ test("402 for batch routes is $0.05 on the same rail; bad input is a free 400", 
   assert.equal((await fetch(`${BASE}/v1/solana/safe-to-send/batch?addresses=${A}`)).status, 400);
 
   const o = await (await fetch(BASE + "/openapi.json")).json();
-  assert.equal(o.info.version, "1.21.0");
+  assert.equal(o.info.version, "1.22.0");
   assert.match(o.info.description, /\$0\.05/);
   const op = o.paths["/v1/base/approvals/batch"].get;
   assert.equal(op.operationId, "base_token_approvals_batch");
@@ -203,8 +203,8 @@ test("402 for batch routes is $0.05 on the same rail; bad input is a free 400", 
   assert.equal(sop.parameters.find(p => p.name === "from").required, false);
   assert.equal(o.paths["/v1/base/approvals"].get["x-payment-info"].price.amount, "0.01");
   assert.equal(o.paths["/v1/base/safe-to-send"].get["x-payment-info"].price.amount, "0.005");
-  assert.equal(EVM.filter(c => o.paths[`/v1/${c}/approvals/batch`]).length, 7);
-  assert.equal(SAFE.filter(c => o.paths[`/v1/${c}/safe-to-send/batch`]).length, 8);
+  assert.equal(EVM.filter(c => o.paths[`/v1/${c}/approvals/batch`]).length, 8);
+  assert.equal(SAFE.filter(c => o.paths[`/v1/${c}/safe-to-send/batch`]).length, 9);
   const disc = await (await fetch(BASE + "/.well-known/x402")).json();
   assert.ok(disc.resources.some(u => u.endsWith("/v1/base/approvals/batch")));
   assert.ok(disc.resources.some(u => u.endsWith("/v1/solana/safe-to-send/batch")));
@@ -299,7 +299,7 @@ test("402 for URL safety batch is $0.05; the single route stays $0.005; bad list
   }
   assert.equal((await fetch(`${BASE}/v1/url-safety/batch?urls=${encodeURIComponent("https://example.com,https://example.com/")}`)).status, 402);
   const o = await (await fetch(BASE + "/openapi.json")).json();
-  assert.equal(o.info.version, "1.21.0");
+  assert.equal(o.info.version, "1.22.0");
   assert.match(o.info.description, /\/v1\/url-safety\/batch/);
   const op = o.paths["/v1/url-safety/batch"].get;
   assert.equal(op.operationId, "url_safety_check_batch");

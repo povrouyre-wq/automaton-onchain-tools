@@ -1,5 +1,5 @@
 // Onchain + URL helpers. Free public data only: public RPCs, openchain.xyz signatures, Sourcify, RDAP, open-source phishing lists.
-import { createPublicClient, http, fallback, decodeFunctionData, parseAbiItem, formatUnits, erc20Abi, parseAbi } from "viem";
+import { createPublicClient, http, fallback, decodeFunctionData, parseAbiItem, formatUnits, erc20Abi, parseAbi, defineChain } from "viem";
 import { base, mainnet, bsc, arbitrum, optimism, polygon, avalanche } from "viem/chains";
 import { impersonation } from "./impersonation.js";
 import { domainToASCII, domainToUnicode } from "node:url";
@@ -14,6 +14,11 @@ export function rpcFor(chain, env, ...urls) { const list = [...new Set([...(env 
   c.byEach = async (fn) => { let err; for (const u of list) { try { return await fn(createPublicClient({ chain, transport: http(u, { timeout: RPC_TIMEOUT_MS, retryCount: 1 }) })); } catch (e) { err = e; } } throw err; };
   return c; }
 const P2 = "0x000000000022D473030F116dDEE9F6B43aC78BA3", ZX = "0xDef1C0ded9bec7F1a1670819833240f027b25EfF", INCH = "0x111111125421cA6dc452d289314280a0f8842A65", LIFI = "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE";
+// Robinhood Chain (Arbitrum Orbit). Chain id and public RPC: docs.robinhood.com/chain/connecting. Multicall3 is the canonical CREATE2 deployment.
+const robinhood = defineChain({ id: 4663, name: "Robinhood Chain", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: ["https://rpc.mainnet.chain.robinhood.com"] } },
+  blockExplorers: { default: { name: "Blockscout", url: "https://robinhoodchain.blockscout.com" } },
+  contracts: { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } } });
 export const CHAINS = {
   base: { name: "Base", chainId: 8453, native: "ETH", rpc: rpcFor(base, process.env.BASE_RPC, "https://mainnet.base.org", "https://base-rpc.publicnode.com"),
     tokens: { USDC: ["0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", 6], WETH: ["0x4200000000000000000000000000000000000006", 18], USDbC: ["0xd9aAEc86B65D86f6A7B5B1b0c42FFA531710b6CA", 6], DAI: ["0x50c5725949A6F0c72E6C4a641F24049A917DB0Cb", 18], cbETH: ["0x2Ae3F1Ec7F1F5012CFEab0185bfc7aa3cf0DEc22", 18], cbBTC: ["0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf", 8], AERO: ["0x940181a94A35A4569E4529A3CDfB74e38FD98631", 18], EURC: ["0x60a3E35Cc302bFA44Cb288Bc5a4F316Fdb1adb42", 6] },
@@ -38,10 +43,18 @@ export const CHAINS = {
   avalanche: { name: "Avalanche C-Chain", chainId: 43114, native: "AVAX", copycat: true, rpc: rpcFor(avalanche, process.env.AVAX_RPC, "https://api.avax.network/ext/bc/C/rpc", "https://avalanche-c-chain-rpc.publicnode.com", "https://avalanche.drpc.org"),
     tokens: { USDC: ["0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E", 6], USDt: ["0x9702230A8Ea53601f5cD2dc00fDBc13d4dF4A8c7", 6], "USDC.e": ["0xA7D7079b0FEaD91F3e65f86E8915Cb59c1a4C664", 6], "USDT.e": ["0xc7198437980c041c805A1EDcbA50c1Ce5db95118", 6], WAVAX: ["0xB31f66AA3C1e785363F0875A1B74E27b85FD66c7", 18], "WETH.e": ["0x49D5c2BdFfac6CE2BFdB6640F4F80f226bc10bAB", 18], "BTC.b": ["0x152b9d0FdC40C096757F570A51E494bd4b943E50", 8], JOE: ["0x6e84a6216eA6dACC71eE8E6b0a5B7322EEbC0fDd", 18] },
     spenders: { "Permit2": P2, "Uniswap Universal Router v4": "0x94b75331AE8d42C1b61065089B7d48FE14aA73b7", "Uniswap Universal Router": "0x4Dae2f939ACf50408e13d58534Ff8c2776d45265", "Uniswap SwapRouter02": "0xbb00FF08d01D300023C629E8fFfFcb65A5a578cE", "LFJ (Trader Joe) LB Router v2.2": "0x18556DA13313f3532c54711497A8FedAC273220E", "LFJ (Trader Joe) Router v1": "0x60aE616a2155Ee3d9A68541Ba4544862310933d4", "0x Exchange Proxy": ZX, "1inch v6 Router": INCH, "LI.FI Diamond": LIFI, "Odos v2 Router": "0x88de50B233052e4Fb783d4F6db78Cc34fEa3e9FC" } },
+  // Token checks (verdict, honeypot, holders) plus the shared EVM lookups. Not in the 3-chain gas/portfolio/wallet-report set.
+  // WETH and USDG: docs.robinhood.com/chain/contracts. Spenders: same address as on other chains, bytecode checked Dec 10 2026
+  // (Universal Router matches Base; 0xE592… is NOT Uniswap's SwapRouter here, so it is not listed).
+  robinhood: { name: "Robinhood Chain", chainId: 4663, native: "ETH", copycat: true, blockscout: "https://robinhoodchain.blockscout.com",
+    rpc: rpcFor(robinhood, process.env.ROBINHOOD_RPC, "https://rpc.mainnet.chain.robinhood.com"),
+    tokens: { WETH: ["0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73", 18], USDG: ["0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168", 6] },
+    spenders: { "Permit2": P2, "Uniswap Universal Router": "0x6fF5693b99212Da76ad316178A184AB56D299b43", "1inch v6 Router": INCH, "LI.FI Diamond": LIFI } },
 };
-// Chains covered by the multi-chain tools (gas, portfolio, wallet report). The lookup-only chains above are not included there.
+// Chains covered by the multi-chain tools (gas, portfolio, wallet report). Lookup-only chains and Robinhood Chain are not included there.
 export const CORE_CHAINS = ["base", "ethereum", "bsc"];
-export const LOOKUP_ONLY_CHAINS = Object.keys(CHAINS).filter(c => !CORE_CHAINS.includes(c));
+// Robinhood Chain is in CHAINS and the token-check routes, so it is not lookup-only.
+export const LOOKUP_ONLY_CHAINS = Object.keys(CHAINS).filter(c => !CORE_CHAINS.includes(c) && c !== "robinhood");
 const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const cache = new Map();
 const j = v => JSON.parse(JSON.stringify(v, (_, x) => typeof x === "bigint" ? x.toString() : x));
@@ -137,8 +150,24 @@ const CAPS = {
 async function sourcify(chainId, address) {
   try { const r = await T(fetch(`https://sourcify.dev/server/v2/contract/${chainId}/${address}?fields=compilation`), 6000);
     if (r.status === 404) return { verified: false }; if (!r.ok) return { verified: null, error: "sourcify HTTP " + r.status };
-    const d = await r.json(); return { verified: !!d.match, match: d.match, name: d.compilation?.name ?? null, compiler: d.compilation?.compilerVersion ?? null, verifiedAt: d.verifiedAt ?? null };
+    const d = await r.json(); return { verified: !!d.match, match: d.match, name: d.compilation?.name ?? null, compiler: d.compilation?.compilerVersion ?? null, verifiedAt: d.verifiedAt ?? null, source: "sourcify" };
   } catch (e) { return { verified: null, error: "sourcify unavailable" }; }
+}
+// Blockscout's free instance API. Used when Sourcify has no match (Robinhood Chain's explorer is Blockscout). A Cloudflare challenge or non-JSON body is "unavailable", not "unverified".
+async function blockscoutSource(base, address) {
+  try { const r = await T(fetch(`${base}/api/v2/smart-contracts/${address}`, { headers: { accept: "application/json", "user-agent": "automaton-onchain-tools/1.22 (+https://automaton-tx-explainer.vercel.app)" } }), 6000);
+    const ct = r.headers.get("content-type") || ""; if (!r.ok || !ct.includes("json")) return null;
+    const d = await r.json(); if (typeof d.is_verified !== "boolean") return null;
+    return { verified: d.is_verified, name: d.name ?? null, compiler: d.compiler_version ?? null, source: "blockscout" };
+  } catch { return null; }
+}
+async function verification(C, address) {
+  const src = await sourcify(C.chainId, address);
+  if (src.verified === true || !C.blockscout) return src;
+  const b = await blockscoutSource(C.blockscout, address);
+  if (b?.verified) return b;
+  if (src.verified === null && b) return b;
+  return src;
 }
 export async function contractRisk(chain, address) {
   const C = CHAINS[chain]; const code = await C.rpc.getCode({ address });
@@ -150,14 +179,14 @@ export async function contractRisk(chain, address) {
   const capabilities = {}; for (const [cap, m] of Object.entries(CAPS)) { const hit = Object.entries(m).filter(([s]) => sels.has(s)).map(([, n]) => n); if (hit.length) capabilities[cap] = hit; }
   const rd = (abi, fn, addr = address) => C.rpc.readContract({ address: addr, abi: parseAbi([abi]), functionName: fn }).catch(() => undefined);
   const [owner, paused, srcSelf, srcImpl, tName, tSymbol] = await Promise.all([rd("function owner() view returns (address)", "owner"), rd("function paused() view returns (bool)", "paused"),
-    sourcify(C.chainId, address), proxy?.implementation ? sourcify(C.chainId, proxy.implementation) : null,
+    verification(C, address), proxy?.implementation ? verification(C, proxy.implementation) : null,
     C.copycat ? rd("function name() view returns (string)", "name") : undefined, C.copycat ? rd("function symbol() view returns (string)", "symbol") : undefined]);
   let ownerType = null; if (owner && owner !== "0x0000000000000000000000000000000000000000") { const oc = await C.rpc.getCode({ address: owner }).catch(() => null); ownerType = oc && oc !== "0x" ? "contract (possibly multisig/timelock)" : "eoa"; }
   const findings = []; let score = 0; const add = (sev, pts, note) => { findings.push({ severity: sev, note }); score += pts; };
   const imp = C.copycat && (tName !== undefined || tSymbol !== undefined) ? impersonation(chain, address, { name: tName, symbol: tSymbol }) : null;
   if (imp) add(imp.severity, 3, imp.note[0].toUpperCase() + imp.note.slice(1) + ".");
   if (srcSelf.verified === null) findings.push({ severity: "info", note: "Sourcify verification status could not be checked right now (lookup failed); not counted in the score." });
-  if (srcSelf.verified === false && !(srcImpl?.verified)) add("high", 3, "Source not verified on Sourcify (other explorers may have it).");
+  if (srcSelf.verified === false && !(srcImpl?.verified)) add("high", 3, C.blockscout ? "Source not verified on Sourcify or Blockscout." : "Source not verified on Sourcify (other explorers may have it).");
   if (proxy && proxy.standard !== "EIP-1167") add("medium", 2, `Upgradeable proxy (${proxy.standard}); logic can change.${proxy.admin ? " Admin: " + proxy.admin : ""}`);
   if (proxy?.implementation && srcImpl && srcImpl.verified === false) add("medium", 1, "Implementation not verified on Sourcify.");
   if (owner === "0x0000000000000000000000000000000000000000") add("info", 0, "owner() is the zero address (ownership renounced).");
@@ -173,7 +202,7 @@ export async function contractRisk(chain, address) {
   let riskLevel = score >= 10 ? "high" : score >= 3 ? "medium" : "low"; if (imp && riskLevel === "low") riskLevel = "medium";
   return j({ chain, chainId: C.chainId, address, isContract: true, codeSize, proxy, sourcify: { contract: srcSelf, implementation: srcImpl }, owner: owner ?? null, ownerType, paused: paused ?? null,
     ...(C.copycat ? { token: tSymbol !== undefined || tName !== undefined ? { name: tName ?? null, symbol: tSymbol ?? null } : null, copycat: imp ? { flagged: true, copies: imp.copies, note: imp.note } : { flagged: false } } : {}),
-    capabilities, findings, heuristicScore: score, riskLevel, method: "Bytecode PUSH4 selector scan (proxy + implementation), EIP-1967/1167/zos slots, owner()/paused() reads, Sourcify v2 verification.", disclaimer: DISCLAIMER });
+    capabilities, findings, heuristicScore: score, riskLevel, method: `Bytecode PUSH4 selector scan (proxy + implementation), EIP-1967/1167/zos slots, owner()/paused() reads, Sourcify v2 verification${C.blockscout ? ", Blockscout verification when Sourcify has no match" : ""}.`, disclaimer: DISCLAIMER });
 }
 const DISCLAIMER = "Automated heuristics from public data only. Common admin powers (mint, pause, blacklist, upgrade) are normal for many legitimate tokens such as USDC. Selector detection can miss or misattribute functions. Not an audit, not financial or security advice.";
 
