@@ -39,10 +39,12 @@ const OFFICIAL = {
     "0xc7198437980c041c805A1EDcbA50c1Ce5db95118", "0xB31f66AA3C1e785363F0875A1B74E27b85FD66c7", "0x49D5c2BdFfac6CE2BFdB6640F4F80f226bc10bAB", // USDT.e, WAVAX, WETH.e
     "0x152b9d0FdC40C096757F570A51E494bd4b943E50", "0x50b7545627a5162F82A992c33b87aDc75187B218", "0xd586E7F844cEa2F87f50152665BCbc2C279D8d70", // BTC.b, WBTC.e, DAI.e
     "0xC891EB4cbdEFf6e073e859e987815Ed1505c2ACD", "0x5d3a1Ff2b6BAb83b63cd9AD0787074081a52ef34"], // EURC, USDe
+  // Robinhood Chain canonical wrappers. docs.robinhood.com/chain/contracts (WETH, USDG), checked onchain Dec 10 2026.
+  robinhood: ["0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73", "0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168"],
 };
 // Native-coin placeholders (Uniswap v4 / GeckoTerminal use the zero address for native ETH/BNB; aggregators use 0xEeee...).
 const NATIVE = ["0x0000000000000000000000000000000000000000", "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"];
-for (const c of ["base", "bsc", "ethereum", "arbitrum", "optimism", "polygon", "avalanche"]) OFFICIAL[c].push(...NATIVE);
+for (const c of ["base", "bsc", "ethereum", "arbitrum", "optimism", "polygon", "avalanche", "robinhood"]) OFFICIAL[c].push(...NATIVE);
 export const OFFICIAL_ADDRESSES = Object.fromEntries(Object.entries(OFFICIAL).map(([c, a]) => [c, new Set(a.map(x => x.toLowerCase()))]));
 
 // Normalized form -> display symbol. Symbols and well-known full names.
@@ -58,6 +60,7 @@ const CHAIN_MAJOR = {
   optimism: { OP: "OP", OPTIMISM: "OP", USDT0: "USDT0" },
   polygon: { POL: "POL", WPOL: "WPOL", MATIC: "MATIC", WMATIC: "WMATIC", POLYGON: "POL", POLYGONECOSYSTEMTOKEN: "POL", WRAPPEDPOL: "WPOL", WRAPPEDPOLYGONECOSYSTEMTOKEN: "WPOL", WRAPPEDMATIC: "WMATIC", USDT0: "USDT0" },
   avalanche: { AVAX: "AVAX", WAVAX: "WAVAX", AVALANCHE: "AVAX", WRAPPEDAVAX: "WAVAX" },
+  robinhood: { USDG: "USDG", GLOBALDOLLAR: "USDG" },
 };
 
 // Cyrillic/Greek letters that look like Latin ones (e.g. "USDС" with a Cyrillic С).

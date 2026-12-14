@@ -209,7 +209,7 @@ test("402 prices, discovery schema, openapi, llms.txt, and free 400s", { timeout
   assert.equal((await fetch(BASE + "/v1/news/token")).status, 402);
 
   const o = await (await fetch(BASE + "/openapi.json")).json();
-  assert.equal(o.info.version, "1.23.0");
+  assert.equal(o.info.version, "1.24.0");
   const op = o.paths["/v1/news/crypto"].get;
   assert.equal(op.operationId, "crypto_news");
   assert.equal(op["x-payment-info"].price.amount, "0.002");

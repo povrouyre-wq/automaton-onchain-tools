@@ -23,10 +23,15 @@ export const DEX = {
   bsc: { wnative: "0xbb4CdB9CBd36B01bD1cBaEBF2De08d9173bc095c", stable: ["0x55d398326f99059fF775485246999027B3197955", 18, "USDT"], blockscout: null,
     v2: [{ name: "PancakeSwap V2", factory: "0xcA143Ce32Fe78f1f7019d7d551a6402fC5350c73", feeBps: 25 }],
     v3: [{ name: "PancakeSwap V3", factory: "0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865", fees: [100, 500, 2500, 10000] }] },
+  // Factories read from live pools (factory()) on Dec 10 2026. gecko slug confirmed via /api/v2/networks.
+  // degradeUnsimulated: a pool that exists only on a DEX this simulator cannot swap is reported as not simulated, never as sellable.
+  robinhood: { wnative: "0x0Bd7D308f8E1639FAb988df18A8011f41EAcAD73", stable: ["0x5fc5360D0400a0Fd4f2af552ADD042D716F1d168", 6, "USDG"], blockscout: "https://robinhoodchain.blockscout.com", gecko: "robinhood", degradeUnsimulated: true,
+    v2: [{ name: "Uniswap V2", factory: "0x8bcEaA40B9AcdfAedF85AdF4FF01F5Ad6517937f", feeBps: 30 }, { name: "PancakeSwap V2", factory: "0x02a84c1b3BBD7401a5f7fa98a384EBC70bB5749E", feeBps: 25 }, { name: "SushiSwap V2", factory: "0xE52abd50ad151ecDf56427effD715E703696a6B1", feeBps: 30 }],
+    v3: [{ name: "Uniswap V3", factory: "0x1f7d7550B1b028f7571E69A784071F0205FD2EfA", fees: [100, 500, 3000, 10000] }, { name: "PancakeSwap V3", factory: "0x0BFbCF9fa4f9C56B0F40a671Ad40E0805A091865", fees: [100, 500, 2500, 10000] }, { name: "SushiSwap V3", factory: "0xE51960f1B45f1C9FB6D166E6a884F866fC70433B", fees: [100, 500, 3000, 10000] }] },
 };
 const A = parseAbi(["function getPair(address,address) view returns (address)", "function getPool(address,address,bool) view returns (address)", "function getPool(address,address,uint24) view returns (address)",
   "function getReserves() view returns (uint112,uint112,uint32)", "function token0() view returns (address)", "function balanceOf(address) view returns (uint256)", "function totalSupply() view returns (uint256)",
-  "function slot0() view returns (uint160,int24,uint16,uint16,uint16,uint32,bool)", "function decimals() view returns (uint8)"]);
+  "function slot0() view returns (uint160,int24,uint16,uint16,uint16,uint32,bool)", "function decimals() view returns (uint8)", "function fee() view returns (uint24)"]);
 const SLOT0_PCS = parseAbi(["function slot0() view returns (uint160,int24,uint16,uint16,uint16,uint32,bool)"]);
 
 async function mc(C, calls) { // multicall with allowFailure
@@ -60,7 +65,58 @@ export async function findPools(chain, token) {
   if (!pools.length) return [];
   const bal = await mc(C, pools.flatMap(p => [{ address: p.quote, abi: A, functionName: "balanceOf", args: [p.address] }, { address: token, abi: A, functionName: "balanceOf", args: [p.address] }]));
   pools.forEach((p, i) => { p.quoteBal = bal[2 * i] ?? 0n; p.tokenBal = bal[2 * i + 1] ?? 0n; });
+  if (D.gecko) await mergeGeckoPools(chain, token, pools);
   return pools;
+}
+
+const GT = "https://api.geckoterminal.com/api/v2";
+const gtCache = new Map();
+const isAddr = a => /^0x[0-9a-fA-F]{40}$/.test(a || "");
+const gtToken = id => { const a = String(id || "").split("_").pop(); return isAddr(a) ? a : null; };
+// GeckoTerminal dex id -> a pool this simulator can actually swap. Anything else is recorded as kind "other" and is never treated as sellable.
+const GT_SIM = {
+  "uniswap-v2-robinhood": { kind: "v2", dex: "Uniswap V2", feeBps: 30 },
+  "pancakeswap-v2-robinhood": { kind: "v2", dex: "PancakeSwap V2", feeBps: 25 },
+  "sushiswap-v2-robinhood": { kind: "v2", dex: "SushiSwap V2", feeBps: 30 },
+  "uniswap-v3-robinhood": { kind: "v3", dex: "Uniswap V3" },
+  "pancakeswap-v3-robinhood": { kind: "v3", dex: "PancakeSwap V3" },
+  "sushiswap-v3-robinhood": { kind: "v3", dex: "SushiSwap V3" },
+};
+async function geckoTokenPools(slug, token) {
+  const key = `${slug}:${low(token)}`; const hit = gtCache.get(key);
+  if (hit && Date.now() - hit.at < 45000) return hit.rows;
+  const r = await T(fetch(`${GT}/networks/${slug}/tokens/${low(token)}/pools?page=1`, { headers: { accept: "application/json;version=20230302", "user-agent": "automaton-onchain-tools/1.22 (+https://automaton-tx-explainer.vercel.app)" } }), 6000);
+  if (!r.ok) throw new Error("geckoterminal HTTP " + r.status);
+  const d = await r.json();
+  const rows = (d.data || []).map(x => { const a = x.attributes || {}, rel = x.relationships || {};
+    return { address: a.address, dexId: rel.dex?.data?.id || null, reserveUsd: a.reserve_in_usd != null ? Number(a.reserve_in_usd) : null, base: gtToken(rel.base_token?.data?.id), quote: gtToken(rel.quote_token?.data?.id) }; });
+  gtCache.set(key, { at: Date.now(), rows }); return rows;
+}
+async function mergeGeckoPools(chain, token, pools) {
+  const C = CHAINS[chain], D = DEX[chain]; let rows;
+  try { rows = await geckoTokenPools(D.gecko, token); } catch (e) { pools.push({ kind: "other", dex: "GeckoTerminal", address: null, quote: null, qd: 18, qs: "other", quoteBal: 0n, tokenBal: 0n, reserveUsd: null, simulatable: false, note: "GeckoTerminal pool list unavailable: " + String(e.message).slice(0, 80) }); return; }
+  const have = new Set(pools.map(p => low(p.address))); const extra = [];
+  for (const row of rows) {
+    const sim = GT_SIM[row.dexId]; const addrOk = isAddr(row.address);
+    const nativePlaceholder = low(row.quote || "") === low(ZERO) || low(row.base || "") === low(ZERO);
+    const quoteAddr = row.quote && low(row.quote) !== low(token) ? row.quote : row.base && low(row.base) !== low(token) ? row.base : null;
+    if (sim && addrOk && !have.has(low(row.address))) {
+      const q = nativePlaceholder ? D.wnative : quoteAddr; if (!q) continue;
+      const qs = low(q) === low(D.wnative) ? "native" : low(q) === low(D.stable[0]) ? D.stable[2] : "other";
+      const qd = qs === "native" ? 18 : qs === D.stable[2] ? D.stable[1] : 18;
+      extra.push({ kind: sim.kind, dex: sim.dex, feeBps: sim.feeBps, quote: q, qd, qs, address: getAddress(row.address), reserveUsd: row.reserveUsd });
+      have.add(low(row.address));
+    } else if (!sim || !addrOk) {
+      const label = String(row.dexId || "unknown dex").replace(/-robinhood$/, "").replace(/-/g, " ");
+      pools.push({ kind: "other", dex: label, address: addrOk ? getAddress(row.address) : row.address, quote: nativePlaceholder ? D.wnative : quoteAddr, qd: 18, qs: nativePlaceholder || (quoteAddr && low(quoteAddr) === low(D.wnative)) ? "native" : "other", quoteBal: 0n, tokenBal: 0n, reserveUsd: row.reserveUsd, simulatable: false });
+    }
+  }
+  if (!extra.length) return;
+  const v3 = extra.filter(p => p.kind === "v3");
+  const fees = v3.length ? await mc(C, v3.map(p => ({ address: p.address, abi: A, functionName: "fee" }))) : [];
+  v3.forEach((p, i) => { if (fees[i] != null) p.fee = Number(fees[i]); });
+  const b2 = await mc(C, extra.flatMap(p => [{ address: p.quote, abi: A, functionName: "balanceOf", args: [p.address] }, { address: token, abi: A, functionName: "balanceOf", args: [p.address] }]));
+  extra.forEach((p, i) => { p.quoteBal = b2[2 * i] ?? 0n; p.tokenBal = b2[2 * i + 1] ?? 0n; pools.push(p); });
 }
 
 const decodeErr = d => { if (!d || d === "0x") return null; try { const e = decodeErrorResult({ abi: [], data: d }); return e.args?.length ? String(e.args[0]) : e.errorName; } catch { return d.slice(0, 74); } };
@@ -106,7 +162,7 @@ async function blockscout(chain, path) {
 }
 
 // Fallback holder discovery: addresses seen in recent Transfer logs (public RPC, ~10k blocks), then live balanceOf. Partial by design.
-const LOG_RPC = { base: "https://base-rpc.publicnode.com", ethereum: "https://ethereum-rpc.publicnode.com", bsc: "https://bsc-rpc.publicnode.com" };
+const LOG_RPC = { base: "https://base-rpc.publicnode.com", ethereum: "https://ethereum-rpc.publicnode.com", bsc: "https://bsc-rpc.publicnode.com", robinhood: (process.env.ROBINHOOD_RPC || "https://rpc.mainnet.chain.robinhood.com").split(",")[0].trim() };
 const TRANSFER = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 async function rpc(url, method, params, ms = 6000) { const r = await T(fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }), ms); const d = await T(r.json(), ms); if (d.error) throw new Error(d.error.message); return d.result; }
 async function holdersFromLogs(chain, token, supply, decimals, known) {
@@ -178,19 +234,22 @@ export async function deepScan(address, chain = "base") {
   if (!erc) return { type: "token-deep-scan", chain, chainId: C.chainId, address: tokenAddr, riskLevel: rep.riskLevel, summary: "Not an ERC-20 token (no name/symbol/decimals), so there's no market to scan. Owner-power findings below.", findings: rep.findings, tokenReport: rep, disclaimer: DISC };
   const decimals = Number(erc.decimals); const supply = BigInt(await C.rpc.readContract({ address: tokenAddr, abi: A, functionName: "totalSupply" }).catch(() => 0n));
   const pools = poolsR.ok ? poolsR.v : []; if (!poolsR.ok) cannot.push("Pool discovery failed: " + poolsR.e);
-  const usdOf = p => low(p.quote) === low(D.wnative) ? (px ? Number(formatUnits(p.quoteBal, 18)) * px : null) : Number(formatUnits(p.quoteBal, p.qd));
+  const usdOf = p => p.kind === "other" ? (p.reserveUsd != null ? p.reserveUsd / 2 : null) : low(p.quote) === low(D.wnative) ? (px ? Number(formatUnits(p.quoteBal, 18)) * px : null) : Number(formatUnits(p.quoteBal, p.qd));
   for (const p of pools) p.quoteSideUsd = usdOf(p);
   pools.sort((a, b) => (b.quoteSideUsd ?? 0) - (a.quoteSideUsd ?? 0));
-  const main = pools[0] || null;
+  const unsupported = pools.filter(p => p.kind === "other");
+  const main = pools.find(p => p.kind === "v2" || p.kind === "v3") || null;
   const known = { [low(DEAD)]: "dead address (burn)", [low(ZERO)]: "zero address (burn)", [low(tokenAddr)]: "token contract itself" };
-  for (const p of pools) known[low(p.address)] = `${p.dex}${p.fee ? " " + p.fee / 10000 + "%" : ""} pool`;
+  for (const p of pools) if (p.address && isAddr(p.address)) known[low(p.address)] = `${p.dex}${p.fee ? " " + p.fee / 10000 + "%" : ""} pool`;
   const own = rep.contractRisk?.owner; if (own && own !== ZERO && !known[low(own)]) known[low(own)] = "owner (kept in concentration)";
   for (const k of ["0x498581fF718922c3f8e6A244956aF099B2652b2b", "0x000000000004444c5dc75cB358380D2e3dE08A90", "0x28e2Ea090877bF75740558f6BFB36A5ffeE9e9dF"]) known[low(k)] = "Uniswap V4 PoolManager";
   const [hold, lp] = await Promise.all([holders(chain, tokenAddr, supply, decimals, known), main ? lpStatus(chain, main, tokenAddr, rep.contractRisk?.owner).catch(e => ({ determinable: false, note: String(e.message).slice(0, 100) })) : null]);
   if (!hold.available) cannot.push("Top holders: " + hold.reason);
+  const gtDown = unsupported.find(p => p.dex === "GeckoTerminal" && p.note); if (gtDown) cannot.push(gtDown.note);
   // Honeypot: simulate on the deepest native-paired pool.
-  const simPool = pools.find(p => low(p.quote) === low(D.wnative) && p.quoteBal > 0n);
-  let sim = simPool ? await simulate(chain, tokenAddr, simPool, decimals) : { ran: false, reason: main ? "Main liquidity isn't paired with the wrapped native coin, so the buy/sell simulation wasn't run." : `No pool found on the DEXes checked (${[...D.v2, ...D.v3].map(d => d.name).join(", ")}). Liquidity may be on Uniswap V4 or another DEX.` };
+  const simPool = pools.find(p => (p.kind === "v2" || p.kind === "v3") && low(p.quote) === low(D.wnative) && p.quoteBal > 0n);
+  const unsupportedNote = unsupported.filter(p => p.dex !== "GeckoTerminal").slice(0, 4).map(p => `${p.dex}${p.reserveUsd != null ? ` (~$${Math.round(p.reserveUsd).toLocaleString("en-US")})` : ""}`).join(", ");
+  let sim = simPool ? await simulate(chain, tokenAddr, simPool, decimals) : { ran: false, reason: main ? "Main liquidity isn't paired with the wrapped native coin, so the buy/sell simulation wasn't run." : unsupportedNote ? `No simulatable V2/V3 pool. GeckoTerminal lists liquidity on ${unsupportedNote}, which this check does not simulate, so this is not a "safe" or sellable result.` : `No pool found on the DEXes checked (${[...D.v2, ...D.v3].map(d => d.name).join(", ")}). Liquidity may be on Uniswap V4 or another DEX.` };
   if (!sim.ran) { cannot.push("Honeypot simulation: " + sim.reason);
     const holder = hold.top?.find(h => !h.isContract && !known[low(h.address)]);
     if (holder) { const amt = BigInt(Math.floor(Number(holder.amount) * 0.01 * 10 ** Math.min(decimals, 6))) * 10n ** BigInt(Math.max(0, decimals - 6)) || 1n;
@@ -199,8 +258,8 @@ export async function deepScan(address, chain = "base") {
   const liquidity = main ? { mainPool: { address: main.address, dex: main.dex + (main.fee ? ` ${main.fee / 10000}%` : ""), type: main.kind === "v3" ? "concentrated (V3)" : "constant-product (V2)", pairedWith: main.qs === "native" ? (C.native === "BNB" ? "WBNB" : "WETH") : main.qs,
       quoteSideReserve: formatUnits(main.quoteBal, main.qd), quoteSideUsd: main.quoteSideUsd === null ? null : Math.round(main.quoteSideUsd), tokenSideReserve: formatUnits(main.tokenBal, decimals), tokenSidePctOfSupply: pct(main.tokenBal, supply),
       approxTotalUsd: main.quoteSideUsd === null ? null : Math.round(main.quoteSideUsd * 2), approxNote: main.kind === "v3" ? "V3 USD figure is ~2x the paired-side balance held by the pool; actual in-range depth can be lower." : "~2x the paired-side reserve." },
-    poolsFound: pools.length, otherPools: pools.slice(1, 6).map(p => ({ address: p.address, dex: p.dex + (p.fee ? ` ${p.fee / 10000}%` : ""), quoteSideUsd: p.quoteSideUsd === null ? null : Math.round(p.quoteSideUsd) })), lp, nativeUsdPrice: px ? Math.round(px * 100) / 100 : null,
-    coverage: `Checked ${[...D.v2, ...D.v3].map(d => d.name).join(", ")} against ${C.native === "BNB" ? "WBNB" : "WETH"} and ${D.stable[2]}. Uniswap V4 and other DEXes are not scanned.` } : { mainPool: null, poolsFound: 0, coverage: `No pools on ${[...D.v2, ...D.v3].map(d => d.name).join(", ")}.` };
+    poolsFound: pools.filter(p => p.kind !== "other").length, otherPools: pools.filter(p => p !== main && p.kind !== "other").slice(0, 5).map(p => ({ address: p.address, dex: p.dex + (p.fee ? ` ${p.fee / 10000}%` : ""), quoteSideUsd: p.quoteSideUsd === null ? null : Math.round(p.quoteSideUsd) })), lp, nativeUsdPrice: px ? Math.round(px * 100) / 100 : null,
+    coverage: `Checked ${[...D.v2, ...D.v3].map(d => d.name).join(", ")} against ${C.native === "BNB" ? "WBNB" : "WETH"} and ${D.stable[2]}.${D.gecko ? " GeckoTerminal (" + D.gecko + ") supplies other pools." : ""} Uniswap V4 and other DEXes are not simulated.` + (unsupportedNote ? ` Not simulated: ${unsupportedNote}.` : "") } : { mainPool: null, poolsFound: 0, coverage: unsupportedNote ? `No simulatable pool. GeckoTerminal lists ${unsupportedNote}.` : `No pools on ${[...D.v2, ...D.v3].map(d => d.name).join(", ")}.` };
   if (lp && !lp.determinable) cannot.push("LP lock: " + (lp.note || lp.verdict));
   if (!px) cannot.push("Native USD price unavailable; liquidity shown in native units only.");
 
@@ -213,7 +272,8 @@ export async function deepScan(address, chain = "base") {
     else add("info", `Buy and sell both worked in simulation (buy tax ${sim.buyTaxPct}%, sell tax ${sim.sellTaxPct}%).`); }
   if (sim.transferTest?.toPool?.ok === false) add("high", `A real holder's transfer to the pool reverted in simulation${sim.transferTest.toPool.revertReason ? ` (${sim.transferTest.toPool.revertReason})` : ""}: sells may be blocked.`);
   const usd = liquidity.mainPool?.approxTotalUsd;
-  if (!main) add("high", "No DEX liquidity found on the pools checked.");
+  if (!main && unsupportedNote) add("medium", `Liquidity is listed on ${unsupportedNote}, which this check does not simulate. That is not a sellable or safe result.`);
+  else if (!main) add("high", "No DEX liquidity found on the pools checked.");
   else if (usd !== null && usd !== undefined) { if (usd < 10000) add("high", `Very thin liquidity: ~$${usd.toLocaleString("en-US")} in the main pool.`); else if (usd < 100000) add("medium", `Modest liquidity: ~$${usd.toLocaleString("en-US")} in the main pool.`); }
   if (lp?.pullable) add("high", `Liquidity can be pulled: ${lp.verdict}.`);
   else if (lp?.type?.startsWith("V2") && !lp.determinable && (lp.safeSharePct ?? 0) < 50) add("medium", `LP lock unclear: ${lp.verdict}.`);

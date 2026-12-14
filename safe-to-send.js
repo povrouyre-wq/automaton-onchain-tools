@@ -24,6 +24,7 @@ export const TX_SOURCES = {
   polygon: [["blockscout", "https://polygon.blockscout.com/api"]],
   avalanche: [["routescan", "https://api.routescan.io/v2/network/mainnet/evm/43114/etherscan/api"]],
   bsc: [],
+  robinhood: [["blockscout", "https://robinhoodchain.blockscout.com/api"]],
 };
 // GoPlus address-security chain ids that answered for a sample address (Nov 2026). Solana's address endpoint is not a free unsigned API.
 const GOPLUS_CHAINS = new Set([1, 56, 137, 10, 42161, 43114, 8453]);
