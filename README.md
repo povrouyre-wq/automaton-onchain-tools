@@ -10,7 +10,7 @@ Pay-per-call crypto, security, and weather APIs for AI agents. You pay with **x4
 
 ## Endpoints
 
-`{chain}` is one of `base`, `ethereum`, `bsc`, `arbitrum`, `optimism`, `polygon` or `avalanche` (C-Chain). Safe to send also accepts `solana`. With the Solana token check, the Solana address and delegate lookups, the launch feeds, the three quick-verdict routes, the eight safe-to-send routes, the two BNB smart-money routes, the seven approval batch routes, the eight safe-to-send batch routes, the URL safety batch, current weather, the weather forecast and city geocoding that gives 82 paid tools.
+`{chain}` is one of `base`, `ethereum`, `bsc`, `arbitrum`, `optimism`, `polygon` or `avalanche` (C-Chain). Safe to send also accepts `solana`. With the Solana token check, the Solana address and delegate lookups, the launch feeds, the crypto news feed, the token news feed, the three quick-verdict routes, the eight safe-to-send routes, the two BNB smart-money routes, the seven approval batch routes, the eight safe-to-send batch routes, the URL safety batch, current weather, the weather forecast and city geocoding that gives 84 paid tools.
 
 **Arbitrum, Optimism, Polygon and Avalanche** get the four per-chain lookups only (tx, approvals, address, contract-risk), all at **$0.01**, and their address and contract-risk responses carry the copycat-token flag (see below). They are not part of the gas snapshot, portfolio, wallet/token reports, deep scan or launch feeds, which stay on Base, Ethereum and BNB Chain.
 
@@ -49,6 +49,8 @@ Pay-per-call crypto, security, and weather APIs for AI agents. You pay with **x4
 | **Base Launch Feed** | `GET /v1/base/launches?limit=10` | $0.01 | Base only: verified source, upgradeable proxy, owner type, mint/pause/blacklist/fee selectors on each new token (B20 native tokens are labeled as not checkable by bytecode) |
 | **BNB Chain Launch Feed** | `GET /v1/bsc/launches?limit=10` | $0.01 | BNB Chain only (four.meme bonding curves, PancakeSwap v2/v3/Infinity, Uniswap v4): verified source, upgradeable proxy, owner type, mint/pause/blacklist/fee selectors on each new token |
 | **Solana Launch Feed** | `GET /v1/solana/launches?limit=10` | $0.01 | Solana only: mint/freeze authority, metadata mutability, Token-2022 extensions, holder concentration, pump.fun curve progress on each new mint |
+| **Crypto News** | `GET /v1/news/crypto?q=bitcoin&limit=20` | $0.002 | Latest crypto headlines from CoinDesk, Cointelegraph, Decrypt and The Block, newest first, deduped. `q` is an optional keyword. `limit` is 1–50 (default 20). Title, publisher URL, source, time, tagged tickers and chains. No article text |
+| **Token News** | `GET /v1/news/token?symbol=ETH` | $0.003 | Recent headlines that mention that ticker or its common name (ETH / Ethereum / Ether). Same publishers and item shape, up to 50 |
 | **Token Deep Scan** | `GET /v1/token/deep-scan?address=0x…&chain=base` | $1.50 | Simulated buy + sell against the main DEX pool (honeypot and buy/sell tax), main pool liquidity in USD, V2 LP burned/locked share, top-holder concentration, owner powers, and a list of what it couldn't determine |
 
 ### Arbitrum, Optimism, Polygon and Avalanche lookups
@@ -186,6 +188,19 @@ The server speaks streamable HTTP (stateless) at `POST https://automaton-tx-expl
 { "mcpServers": { "automaton-onchain-tools": { "type": "http", "url": "https://automaton-tx-explainer.vercel.app/mcp" } } }
 ```
 
+### How the crypto news feed works
+
+`GET /v1/news/crypto` is $0.002 (`PRICE_NEWS`). `GET /v1/news/token?symbol=ETH` is $0.003 (`PRICE_NEWS_TOKEN`). Both are x402-gated like the other paid routes. A bare call returns 402. A bad `q`, `limit` or `symbol` is a free 400 before payment.
+
+- **Sources (public RSS only):** CoinDesk `https://www.coindesk.com/arc/outboundfeeds/rss/`, Cointelegraph `https://cointelegraph.com/rss`, Decrypt `https://decrypt.co/feed`, The Block `https://www.theblock.co/rss.xml`. Each URL was checked and returns an RSS document. No paid news API and no new API key.
+- **What comes back:** `title`, `url` (the publisher's article), `source`, `published_at` (ISO 8601), `tickers` (BTC, ETH, SOL and other majors tagged from the title and a short summary) and `chains` (`base`, `ethereum`, `solana`, `bnb`, and the other chains we already cover). `attribution` says the headlines and links belong to their publishers. Article bodies, `content:encoded`, and images are not stored and not returned.
+- **Merge:** newest first. The same URL (tracking params such as `utm_*` stripped) or the same normalized title is kept once.
+- **Token filter:** `symbol` is a ticker such as `ETH`. A common name such as `ethereum` is accepted and answered as `ETH`. Matching uses the ticker and its common names (`Ethereum`, `Ether`). An unknown ticker is matched as a whole word. Up to 50 newest matches.
+- **Cache:** each feed is cached in memory for 5 minutes on that instance, so paid calls do not refetch the publisher every time. Requests send `User-Agent: automaton-onchain-tools/1.3 (+https://automaton-tx-explainer.vercel.app; crypto-headlines)`. If a live fetch fails and a copy from the last 30 minutes is still in memory, that copy is served and the source is listed in `errors`. If one publisher fails and there is nothing cached, the others are still returned and `errors` names the failure. If every publisher fails and there is nothing to return, the call is a 502 and is not charged.
+- **Limits:** the window is whatever each feed currently publishes (about 20–40 items), not an archive. Ticker and chain tags are a fixed word list, so a new ticker is only tagged when you ask for it on `/v1/news/token`, and "Base" is matched as a capitalized name so "Coinbase" and "based" are not tagged as the chain. Not financial advice.
+
+Not listed on PayAI or any directory until the owner says go. The resource URLs a later Bazaar submission would use are `GET https://automaton-tx-explainer.vercel.app/v1/news/crypto` and `GET https://automaton-tx-explainer.vercel.app/v1/news/token`.
+
 ## Run your own
 
 ```bash
@@ -194,13 +209,13 @@ PAY_TO=0xYourAddress node server.js   # Base Sepolia + x402.org facilitator by d
 # SOLANA_PAY_TO=<base58 address>      # optional: also accept native USDC on Solana mainnet
 ```
 
-Environment variables: `SOLANA_RPC`, `PAY_TO`, `SOLANA_PAY_TO` (base58 Solana address; unset keeps Base as the only payment option), `X402_NETWORK` (`eip155:8453` for mainnet), `FACILITATOR_URL` (`cdp` uses `CDP_API_KEY_ID` / `CDP_API_KEY_SECRET`; the same facilitator settles Solana, and PayAI's public facilitator lists Solana mainnet with no extra credentials), `PRICE`, `PRICE_SMALL`, `PRICE_SAFE` (default `$0.005`), `PRICE_VERDICT` (default `$0.02`), `PRICE_BATCH` (default `$0.05`), `PRICE_WEATHER` (default `$0.002`), `PRICE_GEOCODE` (default `$0.001`), `PUBLIC_ORIGIN`, `BASE_RPC`, `ETH_RPC`, `BSC_RPC`. Deploys to Vercel as-is (`api/index.js`). A merge to `main` is what Vercel deploys.
+Environment variables: `SOLANA_RPC`, `PAY_TO`, `SOLANA_PAY_TO` (base58 Solana address; unset keeps Base as the only payment option), `X402_NETWORK` (`eip155:8453` for mainnet), `FACILITATOR_URL` (`cdp` uses `CDP_API_KEY_ID` / `CDP_API_KEY_SECRET`; the same facilitator settles Solana, and PayAI's public facilitator lists Solana mainnet with no extra credentials), `PRICE`, `PRICE_SMALL`, `PRICE_SAFE` (default `$0.005`), `PRICE_VERDICT` (default `$0.02`), `PRICE_BATCH` (default `$0.05`), `PRICE_NEWS` (default `$0.002`), `PRICE_NEWS_TOKEN` (default `$0.003`), `PRICE_WEATHER` (default `$0.002`), `PRICE_GEOCODE` (default `$0.001`), `PUBLIC_ORIGIN`, `BASE_RPC`, `ETH_RPC`, `BSC_RPC`. Deploys to Vercel as-is (`api/index.js`). A merge to `main` is what Vercel deploys.
 
 The Solana `payTo` wallet needs an associated token account for native USDC (`EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`) before a payment can land. Creating that account is a separate transaction the wallet signs; the facilitator's `feePayer` sponsors the x402 payment itself, not that setup.
 
 ## Data sources
 
-All data comes from free public sources: public RPCs, openchain.xyz signatures, Sourcify, ENS, MetaMask eth-phishing-detect, Phishing.Database, RDAP, GoPlus (approval security and address security), Blockscout / Routescan transaction lists, MET Norway locationforecast, the U.S. National Weather Service, and a bundled GeoNames cities list.
+All data comes from free public sources: public RPCs, openchain.xyz signatures, Sourcify, ENS, MetaMask eth-phishing-detect, Phishing.Database, RDAP, GoPlus (approval security and address security), Blockscout / Routescan transaction lists, MET Norway locationforecast, the U.S. National Weather Service, and a bundled GeoNames cities list, and public publisher RSS feeds (CoinDesk, Cointelegraph, Decrypt, The Block) for headlines only.
 
 ### Weather and geocoding
 

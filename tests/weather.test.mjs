@@ -286,7 +286,7 @@ test("Dec 2 lookup prices stay $0.01 and url-safety stays $0.005", async () => {
   assert.equal(health.endpoints.find(x => x.url.includes("/v1/geocode?")).price, "$0.001");
 
   const o = await (await fetch(BASE + "/openapi.json")).json();
-  assert.equal(o.info.version, "1.22.0");
+  assert.equal(o.info.version, "1.23.0");
   for (const path of ["/v1/weather/current", "/v1/weather/forecast", "/v1/geocode"]) {
     const op = o.paths[path].get;
     assert.match(op.description, /^Use when: /);
