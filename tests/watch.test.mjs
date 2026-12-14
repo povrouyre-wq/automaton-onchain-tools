@@ -155,7 +155,7 @@ test("GET /v1/watch without params is 402; bad webhook or missing store is a fre
     const cron = await fetch(base + "/cron/watch", { headers: { authorization: "Bearer test-cron-secret" } });
     assert.equal(cron.status, 200);
     const oa = await (await fetch(base + "/openapi.json")).json();
-    assert.equal(oa.info.version, "1.21.0");
+    assert.equal(oa.info.version, "1.22.0");
     assert.ok(oa.paths["/v1/watch"]);
     assert.ok(oa.paths["/v1/watch/{id}"]);
     const health = await (await fetch(base + "/health")).json();
