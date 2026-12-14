@@ -1,0 +1,16 @@
+GeoNames geographical database
+https://www.geonames.org/
+
+The cities, admin1 names, and country names in geonames-cities.json.gz are
+derived from the GeoNames cities15000, admin1CodesASCII, and countryInfo
+dumps. GeoNames data is licensed under Creative Commons Attribution 4.0
+(CC BY 4.0):
+
+https://creativecommons.org/licenses/by/4.0/
+
+You must give appropriate credit, provide a link to the license, and
+indicate if changes were made. Credit: GeoNames (https://www.geonames.org/).
+
+This extract keeps populated places with a reported population of at least
+15000. Alternate-name lists were not included. The rest of this repository
+is MIT; this data file is not.
