@@ -64,7 +64,7 @@ test("402 for robinhood token-check routes at the same prices, listed in openapi
   assert.equal((await fetch(`${BASE}/v1/robinhood/verdict?token=0x123`)).status, 400);
   assert.equal((await fetch(`${BASE}/v1/robinhood/honeypot?token=0x123`)).headers.get("payment-required"), null);
   const o = await (await fetch(BASE + "/openapi.json")).json();
-  assert.equal(o.info.version, "1.22.0");
+  assert.equal(o.info.version, "1.24.0");
   for (const p of ["/v1/robinhood/verdict", "/v1/robinhood/honeypot", "/v1/robinhood/contract-risk", "/v1/robinhood/address", "/v1/robinhood/safe-to-send"]) assert.ok(o.paths[p], p);
   assert.equal(o.paths["/v1/robinhood/verdict"].get["x-payment-info"].price.amount, "0.02");
   assert.equal(o.paths["/v1/robinhood/honeypot"].get["x-payment-info"].price.amount, "0.01");
