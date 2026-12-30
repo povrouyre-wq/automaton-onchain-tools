@@ -306,7 +306,7 @@ export function publicWatch(w, { includeSecret = false } = {}) {
   const now = Date.now();
   const out = {
     id: w.id, status: w.expiresAt > now ? "active" : "expired",
-    chain: w.chain, type: w.type, address: w.address, webhookUrl: w.webhookUrl,
+    chain: w.chain, type: w.type, address: w.address, webhookUrl: w.webhookUrl || null, telegramChatId: w.telegramChatId || null,
     days: w.days, price: w.price, createdAt: new Date(w.createdAt).toISOString(), expiresAt: new Date(w.expiresAt).toISOString(),
     checkEveryMinutes: CHECK_EVERY_MIN,
     lastCheckedAt: w.lastCheckedAt ? new Date(w.lastCheckedAt).toISOString() : null,
@@ -374,7 +374,84 @@ export async function statusWatch(id) {
 
 const CRON_BUDGET_MS = 50000;
 
-export async function runWatchCron({ now = Date.now(), snapshotFn = snapshot, deliver = deliverWebhook, deadline = now + CRON_BUDGET_MS } = {}) {
+export const TOKEN_WATCH_DAYS = 30;
+export const TOKEN_WATCH_PRICE = "$3.00";
+export const TELEGRAM_CHAT_RE = /^-?\d{5,20}$/;
+
+export function parseTokenWatchInput({ chain = "base", token, address, webhookUrl, telegramChatId } = {}) {
+  const c = typeof chain === "string" ? chain.trim().toLowerCase() : "base";
+  if (!WATCH_CHAINS.includes(c)) throw bad400("chain must be one of " + WATCH_CHAINS.join(", "));
+  const a = typeof (token ?? address) === "string" ? String(token ?? address).trim() : "";
+  if (c === "solana") {
+    if (!isPubkey(a)) throw bad400("token must be a Solana mint pubkey");
+  } else if (!EVM_RE.test(a)) {
+    throw bad400("token must be a 0x-prefixed 20-byte EVM address");
+  }
+  const wh = typeof webhookUrl === "string" && webhookUrl.trim() ? webhookUrl.trim() : null;
+  const tg = telegramChatId != null && String(telegramChatId).trim() ? String(telegramChatId).trim() : null;
+  if (!wh && !tg) throw bad400("provide at least one alert target: webhookUrl (https://...) or telegramChatId (numeric Telegram chat id)");
+  if (tg && !TELEGRAM_CHAT_RE.test(tg)) throw bad400("telegramChatId must be a numeric Telegram chat/channel ID (e.g. 123456789 or -100...)");
+  return { chain: c, type: "token", address: c === "solana" ? a : getAddress(a), webhookUrl: wh, telegramChatId: tg, days: TOKEN_WATCH_DAYS, price: TOKEN_WATCH_PRICE };
+}
+
+export async function deliverTelegram(watch, payload, { fetchFn = fetch, botToken = process.env.TELEGRAM_BOT_TOKEN } = {}) {
+  if (!botToken) throw new Error("TELEGRAM_BOT_TOKEN not configured");
+  const lines = [
+    `🚨 Automaton Token Watch Alert (${payload.chain})`,
+    `Token: ${payload.address}`,
+    ...(payload.alerts || []).map(a => `• [${a.key || a.kind || "alert"}] ${a.text}`),
+    `Watch ID: ${payload.id}`,
+  ];
+  const r = await fetchFn(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: watch.telegramChatId, text: lines.join("\n"), disable_web_page_preview: true }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!r.ok) throw new Error("telegram HTTP " + r.status);
+}
+
+export async function deliverAlerts(watch, payload, opts = {}) {
+  const errs = [];
+  if (watch.webhookUrl) {
+    try { await deliverWebhook(watch, payload, opts); } catch (e) { errs.push("webhook: " + e.message); }
+  }
+  if (watch.telegramChatId) {
+    try { await deliverTelegram(watch, payload, opts); } catch (e) { errs.push("telegram: " + e.message); }
+  }
+  if (errs.length) throw new Error(errs.join("; "));
+}
+
+export async function createTokenWatch(input, { now = Date.now(), snapshotFn = snapshot, lookup, putWatchFn = putWatch } = {}) {
+  requireDurableStore();
+  const p = parseTokenWatchInput(input);
+  if (p.webhookUrl) await assertSafeWebhookUrl(p.webhookUrl, lookup ? { lookup } : {});
+  if (p.telegramChatId && !process.env.TELEGRAM_BOT_TOKEN) {
+    throw Object.assign(new Error("Telegram alert delivery is not configured on this server"), { status: 503 });
+  }
+  const snap = await snapshotFn(p.chain, p.address, { type: "token" });
+  if (snap.notMint) throw bad400("that's not a solana token mint, so there's nothing to watch");
+  if (p.chain !== "solana" && snap.supply == null && !snap.gone) throw bad400("that contract doesn't answer totalSupply(), so it doesn't look like a token we can watch");
+  const { state } = diffSnapshots({}, snap, now);
+  const id = createHash("sha256").update(randomBytes(32)).digest("hex").slice(0, 32);
+  const secret = p.webhookUrl ? randomBytes(24).toString("hex") : null;
+  const watch = {
+    id, secret, chain: p.chain, type: "token", address: p.address,
+    webhookUrl: p.webhookUrl, telegramChatId: p.telegramChatId,
+    days: p.days, price: p.price, createdAt: now, expiresAt: now + p.days * 86400e3,
+    lastCheckedAt: now, lastAlertAt: null, alertCount: 0, lastError: null,
+    baseline: describeBaseline(snap), state,
+  };
+  await putWatchFn(watch);
+  return {
+    ...publicWatch(watch, { includeSecret: Boolean(secret) }),
+    statusUrl: `/v1/watch/${id}`,
+    monitoredEvents: ["owner change", "proxy upgrade", "mint / supply jump", "large LP removal (>50%)", "top holder >10%"],
+    ...(p.telegramChatId ? { telegramBot: "@automaton_check_bot", telegramNote: "Make sure you have pressed /start on @automaton_check_bot (or added it to your group/channel) so Telegram allows alert delivery." } : {}),
+  };
+}
+
+export async function runWatchCron({ now = Date.now(), snapshotFn = snapshot, deliver = deliverAlerts, deadline = now + CRON_BUDGET_MS } = {}) {
   if (!hasDurableStore()) return { ok: true, skipped: "no durable store", checked: 0, alerted: 0, expired: 0 };
   const state = await loadState();
   const active = listActive(state, now);

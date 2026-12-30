@@ -30,7 +30,7 @@ import { withShare, mountShare } from "./share.js";
 import { safeToSend } from "./safe-to-send.js";
 import { approvalsBatch, safeToSendBatch, urlSafetyBatch, parseAddressList, EVM_LIST, SOL_LIST, URL_LIST, EVM_LIST_RE, EVM_LIST_PATTERN, SOL_LIST_RE, SOL_LIST_PATTERN, URL_LIST_RE, URL_LIST_PATTERN, URL_LIST_MAX_LEN, BATCH_ROUTE_DEADLINE_MS, URL_BATCH_DEADLINE_MS } from "./batch.js";
 import { bscSmartMoney, bscSmartMoneyWallet, runSmartMoneyCron } from "./smart-money.js";
-import { parseWatchInput, assertSafeWebhookUrl, requireDurableStore, createWatch, statusWatch, runWatchCron, dynamicWatchPrice } from "./watch.js";
+import { parseWatchInput, parseTokenWatchInput, assertSafeWebhookUrl, requireDurableStore, createWatch, createTokenWatch, statusWatch, runWatchCron, dynamicWatchPrice, TOKEN_WATCH_PRICE, TELEGRAM_CHAT_RE } from "./watch.js";
 import { geocode } from "./places.js";
 import { weatherCurrent, weatherForecast } from "./weather.js";
 import { CHAINS, CORE_CHAINS, LOOKUP_ONLY_CHAINS, explain, approvals, inspect, contractRisk, urlSafety, gasSnapshot, ensResolve, decodeCalldata, portfolio } from "./lib.js";
@@ -355,6 +355,33 @@ ROUTES.push(
       disclaimer: "Heuristic. Not financial advice." } });
 
 
+// Token Watch Alerts ($3.00 / 30 days prepaid): monitors owner change, proxy upgrade, mint/supply jump, and large LP removal; alerts via Telegram (@automaton_check_bot) or HTTPS webhook.
+const PRICE_TOKEN_WATCH = process.env.PRICE_TOKEN_WATCH || TOKEN_WATCH_PRICE;
+ROUTES.push({
+  key: "token_watch_alerts", path: "/v1/token-watch", param: "token", re: /^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/, pattern: "^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$",
+  price: PRICE_TOKEN_WATCH, deadline: 50000,
+  fn: (v, q) => createTokenWatch({ token: v, chain: q.chain || "base", webhookUrl: q.webhookUrl, telegramChatId: q.telegramChatId }),
+  name: "Token Watch Alerts (30-day prepaid monitoring: Telegram or webhook)", pdesc: "Token contract address (EVM 0x… or Solana mint)",
+  example: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", tag: "watch",
+  tags: ["watch", "token-watch", "alerts", "telegram", "webhook", "security", "lp", "mint", "proxy", "x402"],
+  extras: [
+    { name: "chain", re: /^(base|ethereum|bsc|arbitrum|optimism|polygon|avalanche|robinhood|solana)$/, pattern: "^(base|ethereum|bsc|arbitrum|optimism|polygon|avalanche|robinhood|solana)$", desc: "Chain to monitor (default base)", example: "base" },
+    { name: "webhookUrl", re: /^https:\/\/.{4,2000}$/, pattern: "^https://.{4,2000}$", maxLen: 2048, desc: "Optional HTTPS webhook URL (SSRF-checked); provide webhookUrl and/or telegramChatId", example: "https://example.com/webhook" },
+    { name: "telegramChatId", re: TELEGRAM_CHAT_RE, pattern: "^-?\\d{5,20}$", desc: "Optional numeric Telegram chat/channel ID for @automaton_check_bot alerts", example: "123456789" },
+  ],
+  validateReq: async (req) => {
+    const q = req.query || {};
+    const trying = !!(q.token || q.webhookUrl || q.telegramChatId || q.chain || req.get("payment-signature") || req.get("x-payment"));
+    if (!trying) return;
+    requireDurableStore();
+    const p = parseTokenWatchInput({ token: q.token, chain: q.chain || "base", webhookUrl: q.webhookUrl, telegramChatId: q.telegramChatId });
+    if (p.webhookUrl) await assertSafeWebhookUrl(p.webhookUrl);
+  },
+  cardDesc: "30-day prepaid token watch ($3.00). Monitors owner changes, proxy upgrades, mint/supply jumps, and >50% LP removals every 30 minutes and sends alerts to your Telegram chat (@automaton_check_bot) and/or HTTPS webhook.",
+  desc: "30-day prepaid token monitoring ($3.00 per token). Registers a token with a Telegram chat ID (@automaton_check_bot) and/or HTTPS webhook URL. A 30-minute Vercel cron checks for owner changes, EIP-1967/admin/beacon proxy upgrades, mint/supply jumps, large LP removals (>50%), and top holder >10%, and delivers signed webhook or Telegram alerts. Free status: GET /v1/watch/{id}.",
+  out: { id: "a1b2c3d4e5f6...", status: "active", chain: "base", type: "token", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", webhookUrl: "https://example.com/webhook", telegramChatId: null, days: 30, price: "$3.00", checkEveryMinutes: 30, statusUrl: "/v1/watch/a1b2c3d4e5f6...", monitoredEvents: ["owner change", "proxy upgrade", "mint / supply jump", "large LP removal (>50%)", "top holder >10%"], baseline: "• owner: 0x…\n• supply: …" },
+});
+
 ROUTES.push({
   key: "watch_create", path: "/v1/watch", param: "address", re: /^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/, pattern: "^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$",
   price: "$0.05", priceFn: dynamicWatchPrice, deadline: 50000,
@@ -426,6 +453,7 @@ const UW = (r) => { const N = r.chainLabel || (r.key.split("_")[0] in CHAINS ? C
     token_news: "what is the latest news about this token?",
     sell_check_before_buy: "can I actually sell this token before I buy it, and what are the taxes and max tx/wallet limits?",
     wallet_approvals_cleanup: "which open ERC-20 and NFT approvals should this wallet revoke, ranked by risk with ready-to-sign revoke calldata?",
+    token_watch_alerts: "watch this token for 30 days and alert me via Telegram or webhook if the owner changes, proxy upgrades, supply mints, or LP is pulled",
     watch_create: "should I get a webhook when this token, contract or wallet changes?",
     weather_current: "what is the weather right now at this city or these coordinates?",
     weather_forecast: "what is the weather forecast for this city or these coordinates?",
