@@ -98,6 +98,7 @@ footer{border-top:1px solid var(--ln);margin-top:40px;padding:22px 0;color:var(-
 <li><b>Sell check before you buy ($0.10)</b> — <code>GET /v1/sell-check?chain=base&amp;token=0x…</code> (Base, Ethereum, BSC): simulated buy+sell, buy/sell tax %, maxTx/maxWallet limits, liquidity pair, honest verdict.</li>
 <li><b>Wallet approvals cleanup ($1.00)</b> — <code>GET /v1/approvals/cleanup?wallet=0x…&amp;chain=base</code> (single chain or <code>all</code>): finds open ERC-20 &amp; NFT approvals, flags unlimited/unverified/EOA/exploited spenders, returns ranked revoke calldata.</li>
 <li><b>Token watch alerts ($3.00 / 30 days)</b> — <code>GET /v1/token-watch?token=0x…&amp;chain=base&amp;telegramChatId=…</code> or <code>&amp;webhookUrl=https://…</code>: monitors owner change, proxy upgrade, mint/supply jump, and &gt;50% LP removal every 30 min via <code>@automaton_check_bot</code> or signed webhook.</li>
+<li><b>Safe-to-send check for agents ($0.01)</b> — <code>GET /v1/agent/safe-to-send?to=0x…&amp;chain=base&amp;from=0x…&amp;intended=0x…</code>: returns <code>allow</code> / <code>warn</code> / <code>block</code> for address-poisoning lookalikes, unverified/new contracts, and OFAC/GoPlus flags.</li>
 </ul>
 </section>
 <footer><a href="/">Home</a><a href="/openapi.json">API</a><a href="${REPO}">GitHub</a><a href="/health">Status</a></footer>

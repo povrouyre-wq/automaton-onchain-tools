@@ -28,6 +28,7 @@ import { tokenVerdict } from "./verdict.js";
 import { solanaVerdict } from "./sol-verdict.js";
 import { withShare, mountShare } from "./share.js";
 import { safeToSend } from "./safe-to-send.js";
+import { agentSafeToSend } from "./agent-safe-to-send.js";
 import { approvalsBatch, safeToSendBatch, urlSafetyBatch, parseAddressList, EVM_LIST, SOL_LIST, URL_LIST, EVM_LIST_RE, EVM_LIST_PATTERN, SOL_LIST_RE, SOL_LIST_PATTERN, URL_LIST_RE, URL_LIST_PATTERN, URL_LIST_MAX_LEN, BATCH_ROUTE_DEADLINE_MS, URL_BATCH_DEADLINE_MS } from "./batch.js";
 import { bscSmartMoney, bscSmartMoneyWallet, runSmartMoneyCron } from "./smart-money.js";
 import { parseWatchInput, parseTokenWatchInput, assertSafeWebhookUrl, requireDurableStore, createWatch, createTokenWatch, statusWatch, runWatchCron, dynamicWatchPrice, TOKEN_WATCH_PRICE, TELEGRAM_CHAT_RE } from "./watch.js";
@@ -232,6 +233,27 @@ ROUTES.push({ key: "solana_token_verdict", path: "/v1/solana/verdict", param: "t
     disclaimer: "Automated verdict from public Solana data. No sell simulation. SAFE is not an audit. Not financial or security advice." } });
 
 // Safe to send? ($0.005, all 9 chains): pre-transfer recipient check. Bad input is a free 400. Upstream failure is not charged.
+// Safe-to-send check for agents ($0.01): allow / warn / block with intended-address mismatch, lookalike poisoning, unverified/new contract, and OFAC/GoPlus sanctions checks.
+const PRICE_AGENT_SAFE = process.env.PRICE_AGENT_SAFE || "$0.01";
+const AGENT_SAFE_ADDR = /^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
+const AGENT_SAFE_CHAIN = /^(base|ethereum|bsc|arbitrum|optimism|polygon|avalanche|robinhood|solana)$/;
+ROUTES.push({
+  key: "agent_safe_to_send", path: "/v1/agent/safe-to-send", param: "to", re: AGENT_SAFE_ADDR, pattern: "^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$",
+  price: PRICE_AGENT_SAFE, deadline: 25000,
+  fn: (v, q) => agentSafeToSend(q.chain || "base", v, { from: q.from, intended: q.intended, token: q.token }),
+  name: "Safe-to-Send Check for Agents (allow / warn / block)", pdesc: "Destination address to check before sending funds",
+  example: EX.base.wallet, tag: "safe-to-send",
+  tags: ["safe-to-send", "agent", "address-poisoning", "sanctions", "ofac", "security", "pre-transfer", "x402"],
+  extras: [
+    { name: "chain", re: AGENT_SAFE_CHAIN, pattern: "^(base|ethereum|bsc|arbitrum|optimism|polygon|avalanche|robinhood|solana)$", desc: "Chain (default base)", example: "base" },
+    { name: "from", re: AGENT_SAFE_ADDR, pattern: "^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$", desc: "Optional sender address for recent-counterparty lookalike/poisoning check" },
+    { name: "intended", re: AGENT_SAFE_ADDR, pattern: "^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$", desc: "Optional intended destination address (blocks mismatches and lookalike spoofs)" },
+    { name: "token", re: AGENT_SAFE_ADDR, pattern: "^(0x[0-9a-fA-F]{40}|[1-9A-HJ-NP-Za-km-z]{32,44})$", desc: "Optional token contract/mint being transferred" },
+  ],
+  desc: "Pre-transfer safety guard for AI agents ($0.01). Given a destination address (and optional chain, from, intended, token), flags lookalike/address-poisoning matches against the intended address or the sender's recent counterparties, unverified or brand-new contracts, OFAC-sanctioned addresses, and GoPlus drainer/phishing flags. Returns allow, warn, or block with reasons.",
+  out: { type: "agent-safe-to-send", chain: "base", chainId: 8453, to: EX.base.wallet, decision: "allow", summary: "ALLOW transfer...", reasons: [], checks: { intended: { checked: false }, sanctions: { ofacMatch: false }, addressPoisoning: { checked: false }, contract: { isContract: false } } },
+});
+
 const PRICE_SAFE = process.env.PRICE_SAFE || "$0.005";
 const SAFE_DESC = N => `Checks this ${N} recipient before a transfer: lookalike poisoning against the sender's recent counterparties when from is set, dust-only spam history, free GoPlus scam/drainer flags where that API covers the chain, whether a contract is the token itself or shows no code path for it, and a fresh empty address. Verdict safe, caution or danger. Heuristics, not proof.`;
 const SAFE_CARD = "Before a transfer: safe, caution or danger for the recipient on any supported chain. Flags address-poisoning lookalikes when you pass the sender, dust-only spam history, free GoPlus scam/drainer reports on EVM, contracts that are the token itself or show no code path for it, and fresh empty addresses. Every signal is labeled a heuristic. Solana has no free address-flag source here, and the response says so.";
@@ -454,6 +476,7 @@ const UW = (r) => { const N = r.chainLabel || (r.key.split("_")[0] in CHAINS ? C
     sell_check_before_buy: "can I actually sell this token before I buy it, and what are the taxes and max tx/wallet limits?",
     wallet_approvals_cleanup: "which open ERC-20 and NFT approvals should this wallet revoke, ranked by risk with ready-to-sign revoke calldata?",
     token_watch_alerts: "watch this token for 30 days and alert me via Telegram or webhook if the owner changes, proxy upgrades, supply mints, or LP is pulled",
+    agent_safe_to_send: "should my agent allow, warn, or block a transfer to this destination address (poisoning lookalikes, unverified contract, OFAC/scam flags)?",
     watch_create: "should I get a webhook when this token, contract or wallet changes?",
     weather_current: "what is the weather right now at this city or these coordinates?",
     weather_forecast: "what is the weather forecast for this city or these coordinates?",
