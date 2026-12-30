@@ -20,6 +20,7 @@ import { solanaAddress, solanaDelegates } from "./solana-wallet.js";
 import { launches, launchesDelayed } from "./launches.js";
 import { cryptoNews, tokenNews, KEYWORD_RE, KEYWORD_PATTERN, SYMBOL_RE, SYMBOL_PATTERN, LIMIT_RE as NEWS_LIMIT_RE, LIMIT_PATTERN as NEWS_LIMIT_PATTERN, cryptoNewsOutSchema, tokenNewsOutSchema, CRYPTO_NEWS_EXAMPLE, TOKEN_NEWS_EXAMPLE } from "./news.js";
 import { approvalSweep } from "./sweep.js";
+import { approvalsCleanup, CLEANUP_CHAINS } from "./approvals-cleanup.js";
 import { bscBundles } from "./bundles.js";
 import { honeypotCheck, HONEYPOT_CHAINS } from "./honeypot.js";
 import { sellCheck, SELL_CHECK_CHAINS } from "./sell-check.js";
@@ -135,6 +136,19 @@ ROUTES.push(
     out: { type: "solana-delegates", tokenAccountsChecked: 28, liveCount: 1, unlimitedCount: 1, unknownCount: 1, delegates: [{ mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", delegate: "...", delegateType: "wallet", known: false, delegatedAmount: "unlimited", unlimited: true, severity: "high" }], riskLevel: "high", findings: [{ severity: "high", note: "USDC: an unknown wallet (...) can move UNLIMITED USDC from this wallet without asking..." }] } });
 
 // All-chains approval sweep ($0.02): every live ERC-20 allowance and NFT setApprovalForAll on all 7 EVM chains, ranked by risk, with revoke txs.
+// Wallet approvals cleanup ($1.00): single-chain or all-chain open ERC-20 & NFT approvals, risk-ranked with revoke calldata.
+const PRICE_APPROVALS_CLEANUP = process.env.PRICE_APPROVALS_CLEANUP || "$1.00";
+const CLEANUP_CHAIN_RE = /^(all|base|ethereum|bsc|arbitrum|optimism|polygon|avalanche|robinhood)$/;
+ROUTES.push({
+  key: "wallet_approvals_cleanup", path: "/v1/approvals/cleanup", param: "wallet", re: ADDR, pattern: AP, price: PRICE_APPROVALS_CLEANUP, deadline: 42000,
+  fn: (v, q) => approvalsCleanup(v, q.chain || "all"),
+  name: "Wallet Approvals Cleanup (risk-ranked revoke list + calldata)", pdesc: "EVM wallet address to audit", example: EX.ethereum.wallet, tag: "approvals",
+  tags: ["approvals", "cleanup", "revoke", "security", "erc20", "nft", "base", "ethereum", "bnb", "wallet"],
+  extra: { name: "chain", re: CLEANUP_CHAIN_RE, pattern: "^(all|base|ethereum|bsc|arbitrum|optimism|polygon|avalanche|robinhood)$", desc: "Target chain or all (default all)", example: "base" },
+  desc: "Wallet approvals cleanup ($1.00). Scans open ERC-20 allowances and NFT setApprovalForAll approvals on one chain or all 8 EVM chains via Approval logs, GoPlus approval security, and live on-chain allowance re-reads. Flags unlimited allowances and unverified, EOA, GoPlus-flagged, or known-exploited spenders, ranks by risk, and returns a ready-to-sign revokeList with revoke calldata for every open approval.",
+  out: { type: "approvals-cleanup", wallet: EX.ethereum.wallet, chain: "base", riskLevel: "medium", summary: "2 open approval(s) on Base: 0 critical, 0 high, 2 medium, 0 low (1 unlimited, 0 NFT).", counts: { totalOpen: 2, critical: 0, high: 0, medium: 2, low: 0, unlimited: 1, nft: 0 }, revokeList: [{ chain: "base", chainId: 8453, kind: "erc20", riskLevel: "medium", riskScore: 3, unlimited: true, token: { address: "0x...", symbol: "USDC" }, spender: { address: "0x...", label: "Permit2", type: "contract", verified: true, known: true, flagged: false, knownExploited: false }, currentAllowance: "unlimited", reasons: ["unlimited amount"], revokeCalldata: { chainId: 8453, to: "0x...", value: "0", data: "0x095ea7b3...", method: "approve(address,uint256)", args: ["0x...", "0"] } }] },
+});
+
 const PRICE_SWEEP = process.env.PRICE_SWEEP || "$0.02";
 ROUTES.push({ key: "approval_sweep_all_chains", path: "/v1/approvals/sweep", param: "address", re: ADDR, pattern: AP, price: PRICE_SWEEP, deadline: 40000, fn: v => approvalSweep(v),
   name: "All-Chain Approval Sweep + Revoke Txs (8 EVM chains)", pdesc: "EVM wallet address (owner)", example: EX.ethereum.wallet, tag: "approvals", chainLabel: "8 EVM chains",
@@ -411,6 +425,7 @@ const UW = (r) => { const N = r.chainLabel || (r.key.split("_")[0] in CHAINS ? C
     crypto_news: "what are the latest crypto headlines?",
     token_news: "what is the latest news about this token?",
     sell_check_before_buy: "can I actually sell this token before I buy it, and what are the taxes and max tx/wallet limits?",
+    wallet_approvals_cleanup: "which open ERC-20 and NFT approvals should this wallet revoke, ranked by risk with ready-to-sign revoke calldata?",
     watch_create: "should I get a webhook when this token, contract or wallet changes?",
     weather_current: "what is the weather right now at this city or these coordinates?",
     weather_forecast: "what is the weather forecast for this city or these coordinates?",
