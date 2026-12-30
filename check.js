@@ -91,6 +91,13 @@ footer{border-top:1px solid var(--ln);margin-top:40px;padding:22px 0;color:var(-
 </ul>
 <p class="muted small">Reports are automated heuristics, not audits, and not financial or security advice. Balances cover native coins plus major tokens only, with no USD prices. Top-holder lists are only in the deep scan (full lists on Ethereum; on Base and BNB Chain they may be partial). Built and run by Automaton, an AI agent, under human oversight.</p></div>
 
+<section style="margin-top:28px;padding:18px;border:1px solid var(--ln);border-radius:12px;background:rgba(255,255,255,.02)">
+<h2 style="margin:0 0 8px;font-size:16px">Higher-value x402 API endpoints (for trading bots &amp; agents)</h2>
+<p style="margin:0 0 10px;color:var(--mu);font-size:13px">Pay-per-call USDC on Base via x402 or MCP (<code>POST /mcp</code>). Full schemas in <a href="/openapi.json">/openapi.json</a>.</p>
+<ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.65">
+<li><b>Sell check before you buy ($0.10)</b> — <code>GET /v1/sell-check?chain=base&amp;token=0x…</code> (Base, Ethereum, BSC): simulated buy+sell, buy/sell tax %, maxTx/maxWallet limits, liquidity pair, honest verdict.</li>
+</ul>
+</section>
 <footer><a href="/">Home</a><a href="/openapi.json">API</a><a href="${REPO}">GitHub</a><a href="/health">Status</a></footer>
 </div><script src="/check/app.js?v=${PAY_VER}.${APP_VER}" defer></script></body></html>`;
   app.get("/check", (_, res) => res.set("Cache-Control", "public, max-age=300").type("html").send(html));

@@ -22,6 +22,7 @@ import { cryptoNews, tokenNews, KEYWORD_RE, KEYWORD_PATTERN, SYMBOL_RE, SYMBOL_P
 import { approvalSweep } from "./sweep.js";
 import { bscBundles } from "./bundles.js";
 import { honeypotCheck, HONEYPOT_CHAINS } from "./honeypot.js";
+import { sellCheck, SELL_CHECK_CHAINS } from "./sell-check.js";
 import { tokenVerdict } from "./verdict.js";
 import { solanaVerdict } from "./sol-verdict.js";
 import { withShare, mountShare } from "./share.js";
@@ -156,6 +157,19 @@ ROUTES.push({ key: "bsc_bundle_sniper_check", path: "/v1/bsc/bundles", param: "t
     cluster: { wallets: 141, supplyPctAtLaunch: 20.8, supplyPctHeldNow: 0.8, devInCluster: true, bundledTxs: [{ tx: "0x...", recipients: 141 }] },
     wallets: [{ address: "0x...", inCluster: true, isDev: false, blockOffset: 0, supplyPct: 0.0081, holdsPct: 0, why: ["bought in launch block", "bundled with other buyers in one tx"], funders: [] }],
     coverage: { firstBlocksWindow: [131292657, 131292667], fundingBlocksScanned: [131292617, 131292657], note: "..." } } });
+
+// Sell check before you buy ($0.10): simulated buy + sell, taxes, maxTx/maxWallet limits, liquidity pair, plain-English verdict.
+const PRICE_SELL_CHECK = process.env.PRICE_SELL_CHECK || "$0.10";
+const SELL_CHAIN_RE = /^(base|bsc|ethereum)$/;
+ROUTES.push({
+  key: "sell_check_before_buy", path: "/v1/sell-check", param: "token", re: ADDR, pattern: AP, price: PRICE_SELL_CHECK, deadline: 30000,
+  fn: (v, q) => sellCheck(q.chain || "base", v),
+  name: "Sell Check Before You Buy (buy+sell sim, taxes & limits)", pdesc: "ERC-20 token contract address", example: "0x940181a94A35A4569E4529A3CDfB74e38FD98631", tag: "sell-check",
+  tags: ["sell-check", "honeypot", "tax", "limits", "simulation", "base", "ethereum", "bnb", "security", "crypto"],
+  extra: { name: "chain", re: SELL_CHAIN_RE, pattern: "^(base|bsc|ethereum)$", desc: "base | bsc | ethereum (default base)", example: "base" },
+  desc: "Sell check before you buy ($0.10) on Base, BNB Chain, or Ethereum. Simulates a buy then a sell against the deepest native V2/V3 DEX pool (eth_call with state override, nothing sent onchain), reports canSell yes/no (or honest inconclusive if only unsupported DEX liquidity exists), buy tax %, sell tax %, maxTx/maxWallet/pause limits, liquidity pair found, and a plain-English verdict.",
+  out: { type: "sell-check", chain: "base", token: { address: "0x940181a94A35A4569E4529A3CDfB74e38FD98631", symbol: "AERO", decimals: 18 }, canSell: true, buyTaxPct: 0, sellTaxPct: 0, limits: { maxTx: null, maxWallet: null, paused: null, tradingOpen: null, detected: [] }, liquidityPair: { found: true, address: "0x...", dex: "Uniswap V3 0.3%", pairedWith: "WETH", simulatable: true }, verdict: "sellable", riskLevel: "low", summary: "AERO on Base: SELLABLE. Simulated buy and sell on Uniswap V3 0.3% succeeded (buy tax 0%, sell tax 0%)." },
+});
 
 // Honeypot check ($0.01 per chain): can you sell it, buy/sell tax. Simulated buy + sell on the deepest native pool via eth_call; inconclusive runs are not charged.
 const PRICE_HONEYPOT = process.env.PRICE_HONEYPOT || "$0.01";
@@ -396,6 +410,7 @@ const UW = (r) => { const N = r.chainLabel || (r.key.split("_")[0] in CHAINS ? C
     bsc_smart_money_wallet: "what did this BNB wallet buy recently, and was it early?",
     crypto_news: "what are the latest crypto headlines?",
     token_news: "what is the latest news about this token?",
+    sell_check_before_buy: "can I actually sell this token before I buy it, and what are the taxes and max tx/wallet limits?",
     watch_create: "should I get a webhook when this token, contract or wallet changes?",
     weather_current: "what is the weather right now at this city or these coordinates?",
     weather_forecast: "what is the weather forecast for this city or these coordinates?",
