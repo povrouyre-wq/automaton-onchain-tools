@@ -5,6 +5,7 @@ import { ExactEvmScheme } from "@x402/evm/exact/server";
 import { ExactSvmScheme } from "@x402/svm/exact/server";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { createFacilitatorConfig } from "@coinbase/x402";
+import { createCdpPayaiClient, advertiseAlternateSolanaFeePayers } from "./facilitator-fallback.js";
 import { bazaarResourceServerExtension, declareDiscoveryExtension } from "@x402/extensions/bazaar";
 import { BUILDER_CODE, declareBuilderCodeExtension, builderCodeResourceServerExtension } from "@x402/extensions/builder-code";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -50,6 +51,8 @@ const FACILITATOR = process.env.FACILITATOR_URL || "https://x402.org/facilitator
 // Base Builder Code (ERC-8021): declared as app code `a` in every 402; the facilitator appends it to settlement calldata.
 const BUILDER = process.env.BUILDER_CODE || "bc_a1qq0mzd";
 const builderExt = { [BUILDER_CODE]: declareBuilderCodeExtension(BUILDER) };
+// FACILITATOR_URL=cdp+payai: settle through Coinbase CDP first (so the CDP Bazaar indexes our routes), fall back to PayAI when CDP refuses.
+const CDP_PAYAI = FACILITATOR === "cdp+payai";
 const facCfg = FACILITATOR === "cdp" ? createFacilitatorConfig(process.env.CDP_API_KEY_ID, process.env.CDP_API_KEY_SECRET) : { url: FACILITATOR };
 const PRICE = process.env.PRICE || "$0.01";
 const PRICE_SMALL = process.env.PRICE_SMALL || "$0.005";
@@ -146,7 +149,7 @@ ROUTES.push({
   name: "Wallet Approvals Cleanup (risk-ranked revoke list + calldata)", pdesc: "EVM wallet address to audit", example: EX.ethereum.wallet, tag: "approvals",
   tags: ["approvals", "cleanup", "revoke", "security", "erc20", "nft", "base", "ethereum", "bnb", "wallet"],
   extra: { name: "chain", re: CLEANUP_CHAIN_RE, pattern: "^(all|base|ethereum|bsc|arbitrum|optimism|polygon|avalanche|robinhood)$", desc: "Target chain or all (default all)", example: "base" },
-  desc: "Wallet approvals cleanup ($1.00). Scans open ERC-20 allowances and NFT setApprovalForAll approvals on one chain or all 8 EVM chains via Approval logs, GoPlus approval security, and live on-chain allowance re-reads. Flags unlimited allowances and unverified, EOA, GoPlus-flagged, or known-exploited spenders, ranks by risk, and returns a ready-to-sign revokeList with revoke calldata for every open approval.",
+  desc: "Wallet approvals cleanup ($1.00). Scans open ERC-20 allowances and NFT setApprovalForAll approvals on one chain or all 8 EVM chains via Approval logs, GoPlus approval security and on-chain allowance re-reads. Flags unlimited allowances, unverified, EOA, GoPlus-flagged, or known-exploited spenders, ranks by risk, and returns a ready-to-sign revokeList with revoke calldata.",
   out: { type: "approvals-cleanup", wallet: EX.ethereum.wallet, chain: "base", riskLevel: "medium", summary: "2 open approval(s) on Base: 0 critical, 0 high, 2 medium, 0 low (1 unlimited, 0 NFT).", counts: { totalOpen: 2, critical: 0, high: 0, medium: 2, low: 0, unlimited: 1, nft: 0 }, revokeList: [{ chain: "base", chainId: 8453, kind: "erc20", riskLevel: "medium", riskScore: 3, unlimited: true, token: { address: "0x...", symbol: "USDC" }, spender: { address: "0x...", label: "Permit2", type: "contract", verified: true, known: true, flagged: false, knownExploited: false }, currentAllowance: "unlimited", reasons: ["unlimited amount"], revokeCalldata: { chainId: 8453, to: "0x...", value: "0", data: "0x095ea7b3...", method: "approve(address,uint256)", args: ["0x...", "0"] } }] },
 });
 
@@ -400,7 +403,7 @@ ROUTES.push({
     if (p.webhookUrl) await assertSafeWebhookUrl(p.webhookUrl);
   },
   cardDesc: "30-day prepaid token watch ($3.00). Monitors owner changes, proxy upgrades, mint/supply jumps, and >50% LP removals every 30 minutes and sends alerts to your Telegram chat (@automaton_check_bot) and/or HTTPS webhook.",
-  desc: "30-day prepaid token monitoring ($3.00 per token). Registers a token with a Telegram chat ID (@automaton_check_bot) and/or HTTPS webhook URL. A 30-minute Vercel cron checks for owner changes, EIP-1967/admin/beacon proxy upgrades, mint/supply jumps, large LP removals (>50%), and top holder >10%, and delivers signed webhook or Telegram alerts. Free status: GET /v1/watch/{id}.",
+  desc: "30-day prepaid token monitoring ($3.00 per token). Registers a token with a Telegram chat ID (@automaton_check_bot) and/or HTTPS webhook URL. A 30-minute Vercel cron checks for owner changes, EIP-1967/admin/beacon proxy upgrades, mint/supply jumps, large LP removals (>50%), and top holder >10%, and delivers signed webhook or Telegram alerts.",
   out: { id: "a1b2c3d4e5f6...", status: "active", chain: "base", type: "token", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", webhookUrl: "https://example.com/webhook", telegramChatId: null, days: 30, price: "$3.00", checkEveryMinutes: 30, statusUrl: "/v1/watch/a1b2c3d4e5f6...", monitoredEvents: ["owner change", "proxy upgrade", "mint / supply jump", "large LP removal (>50%)", "top holder >10%"], baseline: "• owner: 0x…\n• supply: …" },
 });
 
@@ -492,7 +495,7 @@ app.set("trust proxy", true);
 // picks up the facilitator's fee payer. verify/settle still go to the real facilitator.
 const SUPPORTED_WAIT_MS = Number(process.env.SUPPORTED_WAIT_MS || 2000);
 export const SUPPORTED_FALLBACK = { kinds: [{ x402Version: 2, scheme: "exact", network: NETWORK }, ...(SOLANA_PAY_TO ? [solanaKind()] : [])], extensions: [], signers: {} };
-const facClient = new HTTPFacilitatorClient(facCfg); let supportedCache = null, supportedInflight = null, server;
+const facClient = CDP_PAYAI ? createCdpPayaiClient() : new HTTPFacilitatorClient(facCfg); let supportedCache = null, supportedInflight = null, server;
 const liveSupported = facClient.getSupported.bind(facClient);
 facClient.getSupported = () => {
   if (supportedCache) return Promise.resolve(withSolanaKind(supportedCache));
@@ -507,6 +510,7 @@ facClient.getSupported = () => {
 const ROUTE_DEADLINE_MS = Number(process.env.ROUTE_DEADLINE_MS || 25000);
 export const withDeadline = (p, ms = ROUTE_DEADLINE_MS) => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(Object.assign(new Error(`upstream timeout after ${ms} ms`), { status: 504 })), ms); })]).finally(() => clearTimeout(t)); };
 server = new x402ResourceServer(facClient).register(NETWORK, new ExactEvmScheme());
+if (CDP_PAYAI && SOLANA_PAY_TO) advertiseAlternateSolanaFeePayers(server, facClient);
 if (SOLANA_PAY_TO) server.register(SOLANA_NETWORK, new ExactSvmScheme());
 server.registerExtension(bazaarResourceServerExtension).registerExtension(builderCodeResourceServerExtension);
 server.onBeforeSettle(async (ctx) => { // backfill resource if a client omits it, so the facilitator can catalog
